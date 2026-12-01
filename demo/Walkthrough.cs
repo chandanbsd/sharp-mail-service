@@ -1,155 +1,214 @@
 #:property PublishAot=false
 #:project ../src/SharpMail.Core/SharpMail.Core.csproj
 
-using System.Net.Http.Json;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using SharpMail.Core.Models;
-using SharpMail.Data.Models;
 using SharpMail.Data;
+using SharpMail.Data.Models;
 
 namespace SharpMail.Demo;
 
 internal sealed class Walkthrough(
-    HttpClient api,
-    HttpClient inbox)
+    HttpClient apiClient,
+    HttpClient inboxClient)
 {
     public static async Task<int> Main(string[] args)
     {
-        var ports = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        var apiPortsBySink = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         {
             ["sql"] = 18081,
             ["blobs"] = 18082,
             ["cosmos"] = 18083
         };
-        var stores = args.Length == 0 ? ports.Keys.ToArray() : args;
-        if (stores.Any(store => !ports.ContainsKey(store)))
+        var auditSinks = args.Length == 0 ? apiPortsBySink.Keys.ToArray() : args;
+        if (auditSinks.Any(sink => !apiPortsBySink.ContainsKey(sink)))
         {
             Console.Error.WriteLine("Usage: dotnet run demo/Walkthrough.cs -- [sql] [blobs] [cosmos]");
             return 2;
         }
 
-        using var inbox = new HttpClient { BaseAddress = new Uri("http://localhost:18025") };
-        foreach (var store in stores)
+        using var inboxClient = new HttpClient { BaseAddress = new Uri("http://localhost:18025") };
+        foreach (var auditSink in auditSinks)
         {
-            using var api = new HttpClient { BaseAddress = new Uri($"http://localhost:{ports[store]}") };
-            await new Walkthrough(api, inbox).RunAsync();
+            using var apiClient = new HttpClient { BaseAddress = new Uri($"http://localhost:{apiPortsBySink[auditSink]}") };
+            Console.WriteLine($"Verifying audit sink {auditSink} at {apiClient.BaseAddress}");
+            await new Walkthrough(apiClient, inboxClient).RunAsync(auditSink);
         }
+
         return 0;
     }
 
-    private async Task RunAsync()
+    private async Task RunAsync(string auditSink)
     {
-        using var preview = await api.PostAsJsonAsync("/preview", new
+        using var configurationResponse = await apiClient.GetAsync("/");
+        var configuration = await ReadAsync<JsonObject>(configurationResponse);
+        Require(string.Equals(configuration["store"]?.GetValue<string>(), auditSink, StringComparison.OrdinalIgnoreCase),
+            "The running API must use the requested audit sink.");
+
+        // Preview the receipt, then submit those exact bodies with the application's envelope.
+        using var previewResponse = await apiClient.PostAsJsonAsync("/preview", new
         {
             templateKey = "orders/receipt",
             model = new { orderNumber = "42", customerName = "Pat & Jo" }
         });
-        var content = await ReadAsync<TemplateRenderResult>(preview);
-        Require(content.HtmlBody?.Contains("Pat &amp; Jo") == true && content.TextBody?.Contains("Pat & Jo") == true,
-            "Expected HTML escaping and plain-text rendering.");
-        var message = new EmailMessageInput(new("store@demo.invalid"), [new("customer@demo.invalid")],
-            [new("accounts@demo.invalid")], [new("archive@demo.invalid")], null, content);
+        var receiptContent = await ReadAsync<TemplateRenderResult>(previewResponse);
+        Require(receiptContent.HtmlBody?.Contains("Pat &amp; Jo") == true &&
+            receiptContent.TextBody?.Contains("Pat & Jo") == true, "Expected escaping only in the HTML preview.");
 
-        await VerifyReceiptAsync(message);
-        await VerifyRejectionAsync(message);
-        await VerifyConcurrentSubmissionsAsync(message);
+        var receiptMessage = new EmailMessageInput(
+            Sender: new("store@demo.invalid", "Example Store"),
+            To: [new("customer@demo.invalid", "Pat & Jo")],
+            Cc: [new("accounts@demo.invalid")],
+            Bcc: [new("archive@demo.invalid")],
+            ReplyTo: new("support@demo.invalid", "Store Support"),
+            Content: receiptContent);
+
+        await VerifyReceiptAsync(receiptMessage);
+        await VerifySmtpRejectionAsync(receiptMessage);
+        await VerifyConcurrentSubmissionsAsync(receiptMessage);
     }
 
-    private async Task VerifyReceiptAsync(EmailMessageInput message)
+    private async Task VerifyReceiptAsync(EmailMessageInput receiptMessage)
     {
-        var url = await NewAttemptAsync();
-        using var first = await SubmitAsync(url, message);
-        var receipt = await ReadAsync<EmailSubmissionResult>(first);
-        Require(receipt.Attempt.Status == SubmissionStatus.Accepted && receipt.OutcomePersisted, "Expected persisted acceptance.");
-        using var repeat = await SubmitAsync(url, message);
-        Require((await ReadAsync<EmailSubmissionResult>(repeat)).Reused, "Expected the existing attempt.");
-        using var conflict = await SubmitAsync(url, message with { Content = message.Content with { Subject = "Changed" } });
-        Require(conflict.StatusCode == HttpStatusCode.Conflict, "Changed content must conflict.");
+        var attemptId = await AllocateAttemptIdAsync();
+        using var unsubmittedAttempt = await apiClient.GetAsync(AttemptPath(attemptId));
+        Require(unsubmittedAttempt.StatusCode == HttpStatusCode.NotFound, "Allocating an ID should leave storage untouched.");
 
-        foreach (var (role, kind) in new[] { ("To", DeliveryKind.Delivered), ("Cc", DeliveryKind.Bounced) })
+        using var submissionResponse = await SubmitAsync(attemptId, receiptMessage);
+        var submission = await ReadAsync<EmailSubmissionResult>(submissionResponse);
+        Require(submission.Attempt.Status == SubmissionStatus.Accepted && submission.OutcomePersisted,
+            "Expected persisted SMTP acceptance.");
+
+        // A retry uses the same attempt ID and payload. Changing the payload under that ID conflicts.
+        using var retryResponse = await SubmitAsync(attemptId, receiptMessage);
+        Require((await ReadAsync<EmailSubmissionResult>(retryResponse)).Reused, "Expected the existing attempt.");
+        var changedMessage = receiptMessage with { Content = receiptMessage.Content with { Subject = "Changed" } };
+        using var conflictResponse = await SubmitAsync(attemptId, changedMessage);
+        Require(conflictResponse.StatusCode == HttpStatusCode.Conflict, "Changed content must conflict.");
+
+        // Simulate two webhook styles. Use the original recipient role and zero-based position in that list.
+        var occurredAtUtc = DateTimeOffset.UtcNow;
+        await VerifyDeliveryCallbackAsync(new
         {
-            var callback = new
+            attemptId,
+            notification = new DeliveryNotificationInput("receipt-delivered", "To", 0, DeliveryKind.Delivered, occurredAtUtc)
+        });
+        await VerifyDeliveryCallbackAsync(new
+        {
+            submission.Attempt.Transport,
+            submission.Attempt.ProviderMessageId,
+            notification = new DeliveryNotificationInput("receipt-bounced", "Cc", 0, DeliveryKind.Bounced, occurredAtUtc)
+        });
+
+        var audit = await GetAuditAsync(attemptId);
+        Require(AuditJson.Write(audit.Attempt.Message) == AuditJson.Write(receiptMessage),
+            "The audit must retain the complete finalized envelope and both bodies.");
+        Require(audit.Attempt.AcceptedBySdkAtUtc.HasValue, "Expected an SMTP acceptance timestamp.");
+        Require(audit.DeliveryEvents.Count == 2 &&
+            audit.DeliveryEvents.Any(delivery => delivery.Notification is { RecipientRole: "To", Kind: DeliveryKind.Delivered }) &&
+            audit.DeliveryEvents.Any(delivery => delivery.Notification is { RecipientRole: "Cc", Kind: DeliveryKind.Bounced }),
+            "Expected two distinct recipient delivery events.");
+        await VerifySingleCaptureAsync(attemptId);
+        Console.WriteLine($"{new Uri(apiClient.BaseAddress!, AttemptPath(attemptId))} accepted once with two recipient events");
+    }
+
+    private async Task VerifyDeliveryCallbackAsync<TCallback>(TCallback callback)
+    {
+        using var firstResponse = await apiClient.PostAsJsonAsync("/delivery-events", callback, AuditJson.Options);
+        Require((await ReadAsync<JsonObject>(firstResponse))["appended"]?.GetValue<bool>() == true,
+            "Expected the first callback to append a delivery event.");
+
+        using var retryResponse = await apiClient.PostAsJsonAsync("/delivery-events", callback, AuditJson.Options);
+        Require((await ReadAsync<JsonObject>(retryResponse))["appended"]?.GetValue<bool>() == false,
+            "Expected the repeated callback to reuse the original event.");
+    }
+
+    private async Task VerifySmtpRejectionAsync(EmailMessageInput receiptMessage)
+    {
+        var attemptId = await AllocateAttemptIdAsync();
+        // The Mailpit fixture rejects recipients outside @demo.invalid.
+        var rejectedMessage = receiptMessage with { To = [new("rejected@example.test")], Cc = [], Bcc = [] };
+        using var response = await SubmitAsync(attemptId, rejectedMessage);
+        var submission = await ReadAsync<EmailSubmissionResult>(response);
+        var audit = await GetAuditAsync(attemptId);
+        Require(submission.OutcomePersisted && audit.Attempt.Status == SubmissionStatus.Failed &&
+            audit.Attempt.AcceptedBySdkAtUtc is null && audit.Attempt.FailureCode is not null,
+            "Expected a persisted SMTP rejection with a failure code and no acceptance timestamp.");
+        Console.WriteLine($"{new Uri(apiClient.BaseAddress!, AttemptPath(attemptId))} recorded an SMTP rejection");
+    }
+
+    private async Task VerifyConcurrentSubmissionsAsync(EmailMessageInput receiptMessage)
+    {
+        var attemptId = await AllocateAttemptIdAsync();
+        var competingSubjects = await Task.WhenAll(Enumerable.Range(1, 6).Select(async submissionNumber =>
+        {
+            var content = new TemplateRenderResult($"Concurrent receipt {submissionNumber}", null, "Plain receipt");
+            using var response = await SubmitAsync(attemptId, receiptMessage with { Content = content });
+            if (response.StatusCode == HttpStatusCode.Conflict)
             {
-                transport = "local-mailpit",
-                receipt.Attempt.ProviderMessageId,
-                notification = new DeliveryNotificationInput($"event-{kind}", role, 0, kind, DateTimeOffset.UtcNow)
-            };
-            foreach (var expectedAppend in new[] { true, false })
-            {
-                using var response = await api.PostAsJsonAsync("/delivery-events", callback, AuditJson.Options);
-                Require((await ReadAsync<JsonObject>(response))["appended"]!.GetValue<bool>() == expectedAppend, "Unexpected callback deduplication result.");
+                return null;
             }
-        }
 
-        var detail = await LookupAsync(url);
-        Require(detail.Attempt.Message.Content == message.Content && detail.Attempt.AcceptedBySdkAtUtc.HasValue,
-            "Expected the original receipt and acceptance time.");
-        Require(detail.DeliveryEvents.Count == 2, "Expected two distinct delivery events.");
-        await VerifySingleCaptureAsync(detail.Attempt.AttemptId);
-        Console.WriteLine($"{url} — accepted once, original content retained, two delivery events");
-    }
-
-    private async Task VerifyRejectionAsync(EmailMessageInput message)
-    {
-        var url = await NewAttemptAsync();
-        using var response = await SubmitAsync(url, message with { To = [new("rejected@example.test")], Cc = [], Bcc = [] });
-        var result = await ReadAsync<EmailSubmissionResult>(response);
-        Require(result.OutcomePersisted && result.Attempt.Status == SubmissionStatus.Failed && result.Attempt.AcceptedBySdkAtUtc is null,
-            "Expected persisted rejection without an acceptance time.");
-        Console.WriteLine($"{url} — local SMTP rejection recorded");
-    }
-
-    private async Task VerifyConcurrentSubmissionsAsync(EmailMessageInput message)
-    {
-        var url = await NewAttemptAsync();
-        var subjects = await Task.WhenAll(Enumerable.Range(1, 6).Select(async number =>
-        {
-            var content = new TemplateRenderResult($"Concurrent receipt {number}", null, "Plain receipt");
-            using var response = await SubmitAsync(url, message with { Content = content });
-            if (response.StatusCode == HttpStatusCode.Conflict) return null;
-            var result = await ReadAsync<EmailSubmissionResult>(response);
-            Require(result.Attempt.Status == SubmissionStatus.Accepted && result.OutcomePersisted, "Expected a persisted winner.");
+            var submission = await ReadAsync<EmailSubmissionResult>(response);
+            Require(submission.Attempt.Status == SubmissionStatus.Accepted && submission.OutcomePersisted,
+                "Expected the winning submission to persist SMTP acceptance.");
             return content.Subject;
         }));
-        var winner = subjects.OfType<string>().Single();
-        var detail = await LookupAsync(url);
-        Require(detail.Attempt.Message.Content.Subject == winner, "The stored subject must match the winning submission.");
-        await VerifySingleCaptureAsync(detail.Attempt.AttemptId);
-        Console.WriteLine($"{url} — six competing submissions, one accepted message");
+
+        var winningSubject = competingSubjects.OfType<string>().Single();
+        var audit = await GetAuditAsync(attemptId);
+        Require(audit.Attempt.Message.Content.Subject == winningSubject,
+            "The stored subject must match the winning submission.");
+        await VerifySingleCaptureAsync(attemptId);
+        Console.WriteLine($"{new Uri(apiClient.BaseAddress!, AttemptPath(attemptId))} accepted one of six competing submissions");
     }
 
-    private async Task<Uri> NewAttemptAsync()
+    private async Task<Guid> AllocateAttemptIdAsync()
     {
-        using var response = await api.PostAsync("/attempt-ids", null);
-        var reference = await ReadAsync<JsonObject>(response);
-        return new Uri(api.BaseAddress!, $"/attempts/{reference["attemptId"]!.GetValue<Guid>()}");
+        using var response = await apiClient.PostAsync("/attempt-ids", content: null);
+        var allocatedAttempt = await ReadAsync<JsonObject>(response);
+        return allocatedAttempt["attemptId"]?.GetValue<Guid>()
+            ?? throw new InvalidDataException("The API response did not contain an attempt ID.");
     }
 
-    private Task<HttpResponseMessage> SubmitAsync(Uri url, EmailMessageInput message) =>
-        api.PutAsJsonAsync(url, new { correlationId = "order-42", message }, AuditJson.Options);
+    private Task<HttpResponseMessage> SubmitAsync(Guid attemptId, EmailMessageInput message) =>
+        apiClient.PutAsJsonAsync(AttemptPath(attemptId), new { correlationId = "order-42", message }, AuditJson.Options);
 
-    private async Task<EmailAuditResult> LookupAsync(Uri url)
+    private async Task<EmailAuditResult> GetAuditAsync(Guid attemptId)
     {
-        using var response = await api.GetAsync(url);
+        using var response = await apiClient.GetAsync(AttemptPath(attemptId));
         return await ReadAsync<EmailAuditResult>(response);
     }
 
-    private async Task VerifySingleCaptureAsync(Guid id)
+    private async Task VerifySingleCaptureAsync(Guid attemptId)
     {
-        using var response = await inbox.GetAsync($"/api/v1/search?query=message-id:{id}@sharpmail.invalid");
-        Require((await ReadAsync<JsonObject>(response))["messages_count"]!.GetValue<int>() == 1, $"Expected one captured message for {id}.");
+        var searchQuery = Uri.EscapeDataString($"message-id:{attemptId:D}@sharpmail.invalid");
+        using var response = await inboxClient.GetAsync($"/api/v1/search?query={searchQuery}");
+        var searchResult = await ReadAsync<JsonObject>(response);
+        Require(searchResult["messages_count"]?.GetValue<int>() == 1, $"Expected one captured message for {attemptId}.");
     }
+
+    private static string AttemptPath(Guid attemptId) => $"/attempts/{attemptId:D}";
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response) where T : class
     {
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync();
+            throw new HttpRequestException($"{response.RequestMessage?.RequestUri} returned {(int)response.StatusCode}. {errorBody}");
+        }
+
         return await response.Content.ReadFromJsonAsync<T>(AuditJson.Options)
             ?? throw new InvalidDataException($"Empty response from {response.RequestMessage?.RequestUri}.");
     }
 
     private static void Require(bool condition, string message)
     {
-        if (!condition) throw new InvalidOperationException(message);
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
     }
 }

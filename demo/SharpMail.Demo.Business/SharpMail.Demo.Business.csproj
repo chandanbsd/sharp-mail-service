@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/SharpMail.Core/SharpMail.Core.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Renderer.Liquid/SharpMail.Renderer.Liquid.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="EmailTemplates/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

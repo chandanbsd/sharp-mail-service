@@ -23,54 +23,17 @@ An attempt is one intentional submission of a finalized email to the mailer. Sha
 
 Inject `IEmailSubmissionService` to allocate an ID and submit, and `IEmailAuditService` to retrieve the record or append delivery events. Both live under `SharpMail.Core.Services.Interfaces`, alongside the sender and renderer interfaces. Storage providers implement `SharpMail.Data.Interfaces.IEmailAuditDataContext`. Custom exceptions live in `SharpMail.Core.Exceptions`, data contracts in the owning project's `Models` namespace, and DI extension methods in each package's `Extensions` namespace.
 
-## Run locally
+## Run the end-to-end demo
 
-Use .NET SDK 11.0.100 or a compatible 11.0.1xx patch, Aspire CLI 17, and a running Podman machine. From the repository root run:
+The [demo guide](demo/README.md) follows an order receipt through an ASP.NET Core Web API controller, the business workflow, and one of the three SharpMail audit sinks. It includes runnable HTTP requests and a walkthrough that verifies the same behavior against Azure SQL, Azure Blob Storage, and Cosmos DB.
+
+Run the demo from the repository root with .NET SDK 11, Aspire CLI 17, and Podman running.
 
 ```sh
 ASPIRE_CONTAINER_RUNTIME=podman aspire run
 ```
 
-If the SDK is installed under your user profile, set `DOTNET_ROOT="$HOME/.dotnet"` and prepend it to `PATH` before launching Aspire.
-
-Aspire launches the local control plane and builds the ASP.NET Core API in containers. Each API runs the same application with a different provider. The first run pulls Microsoft’s native Azure SQL Database development image, the Linux Cosmos DB emulator, Azurite, and Mailpit. SQL and Cosmos need several minutes on a cold start. Open the dashboard URL printed by Aspire for resource status and logs.
-
-| Local service | Address |
-|---|---|
-| Azure SQL audit API | http://localhost:18081 |
-| Azure Blob audit API | http://localhost:18082 |
-| Cosmos DB audit API | http://localhost:18083 |
-| Mailpit inbox | http://localhost:18025 |
-
-The demo sender connects only to the Mailpit endpoint supplied by Aspire. Mailpit accepts recipients ending in `@demo.invalid`. Forwarding and relay are disabled. Its inbox shows the SMTP message; the audit retains Bcc recipients even when the MIME headers omit them. The emulator credentials and Cosmos development certificate handling belong to the local demo.
-
-## Explore the API in Scalar
-
-Open [SQL](http://localhost:18081/scalar), [Blob](http://localhost:18082/scalar), or [Cosmos](http://localhost:18083/scalar). Each UI uses the Microsoft-generated document at `/openapi/v1.json` and calls its own API instance. In Scalar, send **POST /attempt-ids**, copy the returned ID into **PUT /attempts/{id}**, and send the prefilled receipt. Use **GET /attempts/{id}** to inspect it and open [Mailpit](http://localhost:18025) to see the captured message. To simulate delivery, replace the example attempt ID in **POST /delivery-events** with the same ID.
-
-## Step through a request
-
-The demo container publishes a Debug build with portable symbols for the API and libraries. In Visual Studio for Windows 18.10 or later, open the matching source checkout, choose **Debug > Attach to Process**, select **Podman** as the connection type, then select the API container for the backend you are exercising and its `dotnet` process. Set a breakpoint in `EmailSubmissionService.SubmitAsync` and send a PUT request through that backend’s Scalar page. The IDE must be able to reach the container engine. Podman discovery on a Windows workstation and access to a separate Mac’s Podman VM are different setups. See [Microsoft’s container attachment guide](https://learn.microsoft.com/en-us/visualstudio/debugger/attach-to-process-running-in-docker-container).
-
-## Exercise the API
-
-With the APIs ready, run the walkthrough from another terminal:
-
-```sh
-dotnet run demo/Walkthrough.cs --
-```
-
-To exercise one backend, append `sql`, `blobs`, or `cosmos`. Each run renders a receipt, submits it twice with the same ID, checks for one captured message, submits conflicting content, records separate To and Cc delivery events, repeats the callbacks, and looks up the original receipt. It also submits a synthetic address rejected by Mailpit and checks that a failed attempt has no acceptance timestamp. Six parallel submissions with different subjects then compete for one reference. The walkthrough checks that just one subject wins and exactly one message is captured. The program prints the ticket lookup URLs. Each run leaves its audit evidence in the local stores.
-
-| API operation | Result |
-|---|---|
-| POST /attempt-ids | Generate an attempt ID before attaching it to a ticket. |
-| POST /preview | Render a template key and string-valued model into a subject, HTML and plain text. |
-| PUT /attempts/{id} | Submit final content using an optional application correlation ID. |
-| GET /attempts/{id} | Retrieve the snapshot, SDK outcome, and all known recipient events. |
-| POST /delivery-events | Record a simulated host callback using an attempt ID or transport and provider message ID. |
-
-Look at [the walkthrough](demo/Walkthrough.cs) for the request and response examples. The delivery endpoint returns 422 for unresolved references so the host can retain them for reconciliation. Duplicate event identities return success with `appended=false`. The walkthrough simulates delayed provider events because Mailpit captures messages locally.
+Once the three APIs are ready, run `dotnet run demo/Walkthrough.cs --` from another terminal.
 
 ## Integrate in a host
 
