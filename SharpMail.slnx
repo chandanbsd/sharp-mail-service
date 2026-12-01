@@ -1,7 +1,9 @@
 <Solution>
   <Folder Name="/demo/">
-    <Project Path="demo/SharpMail.Api/SharpMail.Api.csproj" />
     <Project Path="demo/SharpMail.AppHost/SharpMail.AppHost.csproj" />
+    <Project Path="demo/SharpMail.Demo.Api/SharpMail.Demo.Api.csproj" />
+    <Project Path="demo/SharpMail.Demo.Business/SharpMail.Demo.Business.csproj" />
+    <Project Path="demo/SharpMail.Demo.Data/SharpMail.Demo.Data.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/SharpMail.Core/SharpMail.Core.csproj" />
