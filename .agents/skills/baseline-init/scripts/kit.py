@@ -10,6 +10,8 @@ from typing import Dict, List, Optional
 SKILL_DIR = Path(__file__).resolve().parent.parent
 KIT_DIR = SKILL_DIR / "assets" / "kit"
 FAMILIES = ("readme", "architecture", "course", "features", "deployment", "reference")
+FLOWS = ("auto", "explicit")
+DEFAULT_FLOW = "auto"
 POINTER_TOKEN = "baseline/baseline.md"
 HEADER_RE = re.compile(
     r"^(?:<!-- baseline version=(\S+) sha256=([0-9a-f]{64}) -->|# baseline version=(\S+) sha256=([0-9a-f]{64}))$"
@@ -132,14 +134,22 @@ def parse_skip(value: str) -> List[str]:
     return [family for family in FAMILIES if family in named]
 
 
-def baseline_yml(version: str, skipped: List[str]) -> str:
-    return "baseline_version: %s\ndocuments_skipped: [%s]\n" % (version, ", ".join(skipped))
+def parse_flow(value: str) -> str:
+    """The mode named, or ValueError when it is neither auto nor explicit."""
+    mode = value.strip()
+    if mode not in FLOWS:
+        raise ValueError("unknown flow %r; the modes are %s" % (mode, ", ".join(FLOWS)))
+    return mode
 
 
-def kit_files(version: str, skipped: Optional[List[str]] = None) -> Dict[str, str]:
+def baseline_yml(version: str, skipped: List[str], flow: str = DEFAULT_FLOW) -> str:
+    return "baseline_version: %s\ndocuments_skipped: [%s]\nflow: %s\n" % (version, ", ".join(skipped), flow)
+
+
+def kit_files(version: str, skipped: Optional[List[str]] = None, flow: str = DEFAULT_FLOW) -> Dict[str, str]:
     """Relative path -> content for every kit file except AGENTS.md (which gets the pointer)."""
     files = {owned.path: render_owned(owned.path, version) for owned in OWNED}
-    files["baseline/baseline.yml"] = baseline_yml(version, skipped or [])
+    files["baseline/baseline.yml"] = baseline_yml(version, skipped or [], flow)
     files["CLAUDE.md"] = "@AGENTS.md\n"
     for rel in ("baseline/adr/TEMPLATE.md", "baseline/standards/TEMPLATE.md"):
         files[rel] = read_text(KIT_DIR / rel)

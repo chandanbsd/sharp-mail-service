@@ -4,7 +4,7 @@ description: Write and update the repository's documentation inside baseline/doc
 compatibility: Python 3.9+ (standard library only), git
 license: Apache-2.0
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # baseline-documentation
