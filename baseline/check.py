@@ -1,11 +1,12 @@
-# baseline version=0.2.0 sha256=5cb04f29caa659c421e20ab268ad09fec77af1d593780ef7fe9d440ddcd11c62
+# baseline version=0.3.0 sha256=fd5bb083ce979a25b5eb1f2e76f07c936c7692c3a7a5c61bc017c54507868872
 """The baseline check. CI runs it over baseline/ and nothing else.
 
 Usage: python3 baseline/check.py [repo] [--no-render]
 It reads only the state of baseline/ and never asks who wrote what. With no baseline/baseline.yml it passes.
 It fails when a document that exists lacks a required section, a Mermaid block is malformed or does not render,
 a link between baseline documents does not resolve, or an empty-family flag stands for a family that is neither
-in documents_skipped nor written. A needed family that is not written yet is only a notice.
+in documents_skipped nor written, or when flow in baseline.yml is neither auto nor explicit.
+A needed family that is not written yet is only a notice.
 Mermaid blocks are rendered when mmdc is on the PATH; otherwise they are checked for form and a notice says so.
 Exit codes: 0 passed, 1 failed, 2 the repository is not a directory.
 """
@@ -23,6 +24,7 @@ from typing import List, Optional, Set, Tuple
 from urllib.parse import unquote
 
 FAMILIES = ("readme", "architecture", "course", "features", "deployment", "reference")
+FLOWS = ("auto", "explicit")
 
 # family -> (glob under baseline/docs, paths the glob leaves out, the exact headings a document there must have)
 REQUIRED = {
@@ -122,6 +124,12 @@ def read_skipped(text: str) -> List[str]:
     return [name for name in names if name]
 
 
+def read_flow(text: str) -> Optional[str]:
+    """The value of flow in baseline.yml, or None when the key is missing (which means auto)."""
+    match = re.search(r"^flow:[ \t]*(.*?)[ \t]*(?:#.*)?$", text, re.M)
+    return match.group(1).strip("'\"") if match else None
+
+
 def mermaid_problem(body: List[str]) -> Optional[str]:
     lines = [line.strip() for line in body]
     if not any(lines):
@@ -206,6 +214,10 @@ def check(repo: Path, do_render: bool) -> Tuple[List[str], List[str]]:
     if not config.is_file():
         notices.append("baseline: no baseline/baseline.yml, so there is nothing to check")
         return errors, notices
+
+    flow = read_flow(read(config))
+    if flow is not None and flow not in FLOWS:
+        errors.append("baseline/baseline.yml: flow must be one of %s, not %r" % (", ".join(FLOWS), flow))
 
     skipped = read_skipped(read(config))
     for name in skipped:
