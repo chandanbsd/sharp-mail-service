@@ -15,6 +15,8 @@ public sealed record EmailAttempt(
     string? FailureCode = null,
     int SchemaVersion = 1)
 {
+    public string? OriginalMessageHash { get; init; }
+
     public EmailAttemptResult ToResult() => new(
         AttemptId,
         CorrelationId,
