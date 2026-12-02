@@ -1,6 +1,6 @@
 # Migrations
 
-A migration moves a repository from one baseline version to the next. None ships in 0.2.0.
+A migration moves a repository from one baseline version to the next. One ships in 0.3.0: `0.2.0-to-0.3.0` adds `flow: auto` to `baseline/baseline.yml` when the key is missing, and its `MIGRATION.md` has the agent put the mode question to the engineer first.
 
 ## Layout
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Set up a repository for the baseline.
 
-Usage: init.py <target> [--skip FAMILY,FAMILY] [--dry-run]
+Usage: init.py <target> [--skip FAMILY,FAMILY] [--flow auto|explicit] [--dry-run]
 Writes the baseline/ folder (baseline.md, baseline.yml, adr/ and standards/ with their templates), appends a short
 pointer to AGENTS.md and creates CLAUDE.md when it is absent. Outside baseline/ it writes nothing else.
-Prints one line per action: create <path>, append AGENTS.md or keep <path>, then any note: line.
+Prints one line per action: create <path>, append AGENTS.md or keep <path>, then any note: line and the flow mode.
 Never overwrites a file. Exits 2 when the target is not a directory, already holds baseline/baseline.yml, a family
-name is unknown or AGENTS.md is not UTF-8.
+name or the flow mode is unknown or AGENTS.md is not UTF-8.
 """
 from __future__ import annotations
 
@@ -26,6 +26,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--skip", default="", help="document families that do not apply, comma separated: %s" % ", ".join(kit.FAMILIES)
     )
+    parser.add_argument(
+        "--flow", default=kit.DEFAULT_FLOW,
+        help="how the flow starts: %s (auto also starts it when new work comes with questions)" % ", ".join(kit.FLOWS),
+    )
     parser.add_argument("--dry-run", action="store_true", help="print what would happen and write nothing")
     args = parser.parse_args(argv)
     target = args.target
@@ -34,6 +38,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     try:
         skipped = kit.parse_skip(args.skip)
+        flow = kit.parse_flow(args.flow)
     except ValueError as error:
         print("error: %s" % error, file=sys.stderr)
         return 2
@@ -65,7 +70,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if verb != "keep":
         writes.append(("AGENTS.md", kit.with_pointer(current)))
 
-    for rel, content in kit.kit_files(version, skipped).items():
+    for rel, content in kit.kit_files(version, skipped, flow).items():
         if (target / rel).exists():
             print("keep %s" % rel)
         else:
@@ -81,6 +86,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if skipped:
         print("skipped families: %s" % ", ".join(skipped))
+    print("flow: %s" % flow)
     if args.dry_run:
         print("dry run: nothing written")
         return 0

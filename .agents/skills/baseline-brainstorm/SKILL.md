@@ -1,10 +1,10 @@
 ---
 name: baseline-brainstorm
-description: Ask the engineer questions about new work one at a time, each with a diagram, then write the desired-state file they review and accept before any code. Use when the engineer describes new work and you have questions, and when a decision during coding deviates from the accepted file.
+description: Ask the engineer questions about new work one at a time, each with a diagram, then write the desired-state file they review and accept before any code. Use as the first stage of the baseline flow, when the engineer names this skill, and when a decision during coding deviates from the accepted file.
 compatibility: Python 3.9+ (standard library only)
 license: Apache-2.0
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # baseline-brainstorm
@@ -13,7 +13,7 @@ Paths are relative to this skill's folder. Run the script with `python3`. Stay i
 
 ## When
 
-- The engineer describes new work and you have questions about it. Skip it when the request already settles everything.
+- As the first stage of the flow, run by `baseline-begin`, or when the engineer names this skill. It never starts by itself.
 - Later, when a decision during coding deviates from the accepted file (step 5).
 
 ## 1. List the questions
@@ -42,20 +42,7 @@ Put it on its own branch and open a PR if the repo has a GitHub remote and `gh` 
 
 ## 4. After acceptance
 
-1. Write each ADR and standard in Settles, yourself, in this session, from the `TEMPLATE.md` in `baseline/adr/` or `baseline/standards/`. Put them in the next PR above the desired-state PR: the decisions PR. The engineer reviews it.
-2. Implement in this same session, not in a subagent. Start from this prompt, with the path of the accepted file:
-
-```text
-The engineer accepted baseline/desired-state/00012-order-refunds.md.
-It is the intended result: implement it, following the ADRs and standards it lists.
-If something in it is unclear or wrong, ask the engineer. Do not guess.
-If the engineer decides something that differs from the file, get their explicit confirmation, then amend the file: change the arrival decision, keep the old option under "Not taken", and say so in one line.
-When the code is done, report against the file: what was built, what differs, why, and the amendments made.
-Ask the engineer to accept the code. Start baseline-documentation only after they do.
-After any compaction, re-read the file.
-```
-
-How the code is stacked is yours to decide: when to open PRs, how to cut slices. The ADRs and standards are context, and the code must meet them.
+This stage ends when the engineer accepts the file. When `baseline-begin` is running the flow, it carries on with the next stage in `baseline/baseline.md`. When the engineer named this skill directly, stop here.
 
 ## 5. A deviation during coding
 
@@ -64,9 +51,3 @@ A deviation is a decision that contradicts or changes something the file says. W
 - Ask the engineer with the same protocol: one question, with a diagram of before and after.
 - Only after their explicit yes, amend the file in the desired-state PR: change the arrival decision or the end state, keep the old option under "Not taken" with the reason it changed, and say so in one line. Rebase the PRs above it.
 - Never decide a deviation silently.
-
-## 6. When the code is done
-
-Report against the file (what was built, what differs, why, the amendments) and ask the engineer to accept the code. Run `baseline-documentation` in a fresh session or subagent only after they accept.
-
-A later decision or repeatable rule is suggested in the chat, or the engineer says "this is an ADR" or "make this a standard". After their yes it goes into the decisions PR.

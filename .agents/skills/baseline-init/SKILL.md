@@ -4,7 +4,7 @@ description: Set up a repository for the baseline (ADRs and coding standards tha
 compatibility: Python 3.9+ (standard library only), git
 license: Apache-2.0
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # baseline-init
@@ -18,7 +18,7 @@ Everything the baseline writes goes inside `baseline/`. Outside it, init writes 
 ```text
 baseline/baseline.md              the baseline's instructions: owned by the baseline, replaced whole on update
 baseline/check.py                 the check CI runs: owned by the baseline, replaced whole on update
-baseline/baseline.yml             the project's: baseline_version and documents_skipped
+baseline/baseline.yml             the project's: baseline_version, documents_skipped and flow
 baseline/adr/TEMPLATE.md          the ADR template
 baseline/standards/TEMPLATE.md    the coding standard template
 .github/workflows/baseline.yml    runs the check on pull requests: owned by the baseline, replaced whole on update
@@ -26,12 +26,14 @@ AGENTS.md                         a short pointer to baseline/baseline.md (creat
 CLAUDE.md                         @AGENTS.md, only if absent
 ```
 
-1. Put one question to the engineer: which of the six document families do not apply? All six are needed by default, so the answer is usually none. The families are `readme`, `architecture`, `course`, `features`, `deployment` and `reference`.
-2. Run `python3 scripts/init.py <repo> --dry-run` (add `--skip a,b` for the families that do not apply) and show the engineer the lines it prints.
+1. Put two questions to the engineer, one at a time.
+   - Which of the six document families do not apply? All six are needed by default, so the answer is usually none. The families are `readme`, `architecture`, `course`, `features`, `deployment` and `reference`.
+   - Should the flow start only when they ask (`explicit`: they run `baseline-begin` or say "use the baseline framework"), or also start by itself when they describe new work and you have questions (`auto`)? Recommend `auto`: it is how the baseline has behaved so far. In both modes ADRs and standards still steer the code.
+2. Run `python3 scripts/init.py <repo> --dry-run` (add `--skip a,b` for the families that do not apply and `--flow explicit` if they chose it) and show the engineer the lines it prints, the `flow:` line included.
 3. After their yes, run the same command without `--dry-run`.
 4. Tell the engineer what was created, that nothing is committed, and any `note:` line the script printed. Say that the workflow installs Node and Mermaid's CLI so CI renders the diagrams, and that `python3 baseline/check.py` runs the same check locally (without the renderer it checks the form of each diagram and says so).
 
-The script is `scripts/init.py`. It never overwrites a file. It leaves the rest of an existing `AGENTS.md` as it is, line endings included. It refuses a repo that already has `baseline/baseline.yml` (use update mode there), an unknown family name and an `AGENTS.md` that is not UTF-8. A root `baseline.yml` of an older layout is left alone. The files it copies come from `assets/kit/`.
+The script is `scripts/init.py`. It never overwrites a file. It leaves the rest of an existing `AGENTS.md` as it is, line endings included. It refuses a repo that already has `baseline/baseline.yml` (use update mode there), an unknown family name, an unknown flow mode and an `AGENTS.md` that is not UTF-8. A root `baseline.yml` of an older layout is left alone. The files it copies come from `assets/kit/`.
 
 If the output has `note: CLAUDE.md does not import AGENTS.md`, tell the engineer: Claude Code reads `CLAUDE.md` and will not see the pointer until that file has the line `@AGENTS.md`. Add it only after their yes.
 
