@@ -28,7 +28,7 @@ internal sealed class EmailSubmissionService(
         EmailMessageInput outgoing;
         try
         {
-            outgoing = RecipientWhitelist.Apply(configuration, message);
+            outgoing = await RecipientWhitelist.ApplyAsync(configuration, message, cancellationToken);
         }
         catch (RecipientWhitelistException)
         {

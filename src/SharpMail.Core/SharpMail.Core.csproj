@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Fluid.Core" Version="3.0.0" />
+    <EmbeddedResource Include="Templates/*.liquid" />
     <ProjectReference Include="../SharpMail.Data/SharpMail.Data.csproj" />
   </ItemGroup>
 </Project>

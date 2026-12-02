@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using System.Net;
+using System.Text.Encodings.Web;
 using System.Net.Mail;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
@@ -12,18 +12,21 @@ internal static partial class RecipientWhitelist
 {
     private const string Key = "SharpMail:RecipientWhitelist";
 
-    public static EmailMessageInput Apply(IConfiguration? configuration, EmailMessageInput message)
+    public static async Task<EmailMessageInput> ApplyAsync(IConfiguration? configuration, EmailMessageInput message,
+        CancellationToken cancellationToken)
     {
         if (configuration is null) return message;
 
         var section = configuration.GetSection(Key);
         var children = section.GetChildren().ToArray();
         if (children.Length > 0)
-            return Redirect(message, children.Select(child => int.TryParse(child.Key, out _) ? child.Value : null));
+            return await RedirectAsync(message, children.Select(child => int.TryParse(child.Key, out _) ? child.Value : null),
+                configuration["SharpMail:WhitelistHeaderTemplateDirectory"], cancellationToken);
         return section.Value is null ? message : throw new RecipientWhitelistException();
     }
 
-    private static EmailMessageInput Redirect(EmailMessageInput message, IEnumerable<string?> addresses)
+    private static async Task<EmailMessageInput> RedirectAsync(EmailMessageInput message, IEnumerable<string?> addresses,
+        string? directory, CancellationToken cancellationToken)
     {
         var recipients = ImmutableArray.CreateBuilder<MailboxInput>();
         foreach (var address in addresses)
@@ -33,8 +36,6 @@ internal static partial class RecipientWhitelist
             recipients.Add(new(parsed.Address));
         }
 
-        static string Join(ImmutableArray<MailboxInput> list) => string.Join(", ", list.Select(m => m.Address));
-        string[] lines = [$"Original To: {Join(message.To)}", $"Original Cc: {Join(message.Cc)}", $"Original Bcc: {Join(message.Bcc)}"];
         var content = message.Content;
         return message with
         {
@@ -44,15 +45,15 @@ internal static partial class RecipientWhitelist
             Content = content with
             {
                 HtmlBody = content.HtmlBody is null ? null :
-                    AddHtmlHeader(content.HtmlBody, lines),
-                TextBody = content.TextBody is null ? null : $"{string.Join("\n", lines)}\n\n{content.TextBody}"
+                    AddHtmlHeader(content.HtmlBody, await WhitelistHeaderRenderer.RenderAsync("header.html.liquid", directory, message, HtmlEncoder.Default, cancellationToken)),
+                TextBody = content.TextBody is null ? null :
+                    await WhitelistHeaderRenderer.RenderAsync("header.txt.liquid", directory, message, null, cancellationToken) + content.TextBody
             }
         };
     }
 
-    private static string AddHtmlHeader(string html, string[] lines)
+    private static string AddHtmlHeader(string html, string header)
     {
-        var header = $"<div>{string.Join("<br>", lines.Select(WebUtility.HtmlEncode))}</div>\n";
         var body = BodyTag().Match(html);
         return html.Insert(body.Success ? body.Index + body.Length : 0, header);
     }
