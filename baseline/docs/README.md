@@ -38,6 +38,8 @@ Install the .NET 11.0.100 SDK or a compatible 11.0.1xx patch. The local demo als
 
 | Name | Purpose | Source or default | Secret |
 |---|---|---|---|
+| `SharpMail__RecipientWhitelist__0` | First redirect address. Use consecutive indexes for additional recipients. | Optional host setting. Omit the list to preserve addressing. | No |
+| `SharpMail__WhitelistHeaderTemplateDirectory` | Directory containing optional HTML and text Liquid headers | Optional host setting. Missing files use embedded headers. | No |
 | AuditProvider | Selects the audit store | Set per API by Aspire | No |
 | MailpitEndpoint | Identifies the demo sender's SMTP endpoint | Supplied by Aspire | No |
 | StoreEndpoint | Addresses the Blob or Cosmos emulator | Supplied for the selected provider | No |
