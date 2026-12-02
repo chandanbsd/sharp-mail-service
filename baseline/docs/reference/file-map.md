@@ -6,6 +6,7 @@ covers: finding the runtime, storage adapters, demo and repository guidance
 | Path | What it holds | Explained in |
 |---|---|---|
 | `src/SharpMail.Core/` | Submission and lookup services, host interfaces and registration | [Architecture](../architecture/README.md) |
+| `src/SharpMail.Core/Templates/` | Embedded HTML and plain-text whitelist headers | [Redirect a submission](../course/04-redirect.md) |
 | `src/SharpMail.Data/` | Shared audit entities, validation and persistence contract | [History](../course/03-history.md) |
 | `src/SharpMail.Context.AzureSqlServer/` | EF Core mappings, SQL persistence and migrations | [Architecture](../architecture/README.md) |
 | `src/SharpMail.Context.AzureBlobStorage/` | Conditional blob creation and provider lookup blobs | [Architecture](../architecture/README.md) |
