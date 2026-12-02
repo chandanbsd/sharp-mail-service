@@ -32,7 +32,7 @@ flowchart TD
 | Package | Responsibility and dependencies |
 |---|---|
 | Data | Owns message, attempt and event records, JSON representation, event identity and the storage interface. |
-| Core | Depends on Data. Validates submissions, invokes the sender and resolves delivery notifications. |
+| Core | Depends on Data. Validates submissions, applies configured redirection using Fluid, invokes the sender and resolves delivery notifications. |
 | Renderer.Liquid | Implements the Core renderer contract using Fluid and files under a host-supplied root. |
 | Context.AzureSqlServer | Implements Data's storage interface with EF Core, a JSON payload per row and separately keyed delivery rows. |
 | Context.AzureBlobStorage | Uses Data's contracts to create separate snapshot, completion, provider lookup and event blobs. |
@@ -57,7 +57,10 @@ sequenceDiagram
   participant D as Store
   participant S as Sender
   H->>C: Submit ID and final message
-  C->>D: Create Pending if absent
+  opt Recipient whitelist configured
+    C->>C: Replace recipients and render headers for existing bodies
+  end
+  C->>D: Create Pending with outgoing message if absent
   alt Newly created
     C->>S: Submit once
     S-->>C: SDK outcome or exception
@@ -93,6 +96,8 @@ erDiagram
   ATTEMPT ||--|| MESSAGE : contains
   MESSAGE ||--|{ RECIPIENT : addresses
 ```
+
+For redirected attempts, Core stores a SHA-256 hash of the serialized caller message alongside the outgoing snapshot. Retries compare the original input against that hash, so a later configuration or template change cannot cause a second send. For attempts without a hash, Core compares the serialized snapshot with the input.
 
 Submission writes the versioned snapshot and SDK outcome. Audit writes each event with a recorded time and a recipient role and index into the snapshot.
 

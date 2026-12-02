@@ -19,6 +19,8 @@ The local AppHost builds three copies of the API. Each exposes Scalar at `/scala
 
 | Name | Purpose | Source and default | Secret |
 |---|---|---|---|
+| `SharpMail__RecipientWhitelist__0` | First redirect address. Use consecutive indexes for additional recipients. | Optional host setting. Omit the list to preserve addressing. | No |
+| `SharpMail__WhitelistHeaderTemplateDirectory` | Directory containing optional HTML and text Liquid headers | Optional host setting. Missing files use embedded headers. | No |
 | AuditProvider | Selects sql, blobs or cosmos | AppHost per API, required | No |
 | MailpitEndpoint | Local SMTP endpoint | AppHost service discovery, required | No |
 | ConnectionStrings__SharpMail | SQL connection | Aspire database reference for SQL | Yes |

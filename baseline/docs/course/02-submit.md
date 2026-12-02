@@ -12,7 +12,7 @@ flowchart LR
 
 ## Walkthrough
 
-The service allocates a version 7 GUID on request. Submission validates addresses and content before trying to create the snapshot. Only the successful creator calls the adapter. A competing caller reads the stored message and compares its serialized values.
+The service allocates a version 7 GUID on request. Submission validates addresses and content before trying to create the snapshot. Only the successful creator calls the adapter. A competing caller matches its input to the original message hash on redirected attempts, or to the serialized stored message on other attempts.
 
 `src/SharpMail.Core/Services/EmailSubmissionService.cs`
 

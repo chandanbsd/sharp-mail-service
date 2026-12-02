@@ -20,6 +20,12 @@ internal sealed class EmailRequestExceptionHandler(
                 Title = "Email attempt already exists with different content",
                 Detail = exception.Message
             },
+            RecipientWhitelistException => new ProblemDetails
+            {
+                Status = StatusCodes.Status500InternalServerError,
+                Title = "Invalid recipient whitelist configuration",
+                Detail = exception.Message
+            },
             ArgumentException => new ProblemDetails
             {
                 Status = StatusCodes.Status400BadRequest,

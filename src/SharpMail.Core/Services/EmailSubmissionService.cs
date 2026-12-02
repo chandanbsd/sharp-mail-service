@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Extensions.Configuration;
 using SharpMail.Core.Exceptions;
 using SharpMail.Core.Models;
 using SharpMail.Core.Services.Interfaces;
@@ -11,7 +14,8 @@ namespace SharpMail.Core.Services;
 internal sealed class EmailSubmissionService(
     IEmailAuditDataContext dataContext,
     IEmailSender sender,
-    TimeProvider clock) : IEmailSubmissionService
+    TimeProvider clock,
+    IConfiguration? configuration = null) : IEmailSubmissionService
 {
     public Guid NewAttemptId() => Guid.CreateVersion7();
 
@@ -21,20 +25,33 @@ internal sealed class EmailSubmissionService(
         if (attemptId == Guid.Empty) throw new ArgumentException("An attempt ID is required.");
         ArgumentNullException.ThrowIfNull(message);
         message.Validate();
-        var attempt = new EmailAttempt(attemptId, correlationId, sender.Transport, message, clock.GetUtcNow());
+        EmailMessageInput outgoing;
+        try
+        {
+            outgoing = await RecipientWhitelist.ApplyAsync(configuration, message, cancellationToken);
+        }
+        catch (RecipientWhitelistException)
+        {
+            var previous = await dataContext.FindAsync(attemptId, cancellationToken);
+            if (previous is null) throw;
+            return Reuse(previous, message);
+        }
+
+        var attempt = new EmailAttempt(attemptId, correlationId, sender.Transport, outgoing, clock.GetUtcNow())
+        {
+            OriginalMessageHash = ReferenceEquals(outgoing, message) ? null : HashMessage(message)
+        };
         if (!await dataContext.TryCreateAsync(attempt, cancellationToken))
         {
             var existing = await dataContext.FindAsync(attemptId, cancellationToken)
                 ?? throw new InvalidOperationException("The existing audit record could not be read.");
-            if (AuditJson.Write(existing.Message) != AuditJson.Write(message))
-                throw new AttemptConflictException(attemptId);
-            return new(existing.ToResult(), Reused: true, OutcomePersisted: true);
+            return Reuse(existing, message);
         }
 
         EmailSendResult outcome;
         try
         {
-            outcome = await sender.SubmitAsync(attemptId, message, cancellationToken);
+            outcome = await sender.SubmitAsync(attemptId, outgoing, cancellationToken);
         }
         catch (Exception error)
         {
@@ -60,4 +77,16 @@ internal sealed class EmailSubmissionService(
             return new(completed.ToResult(), Reused: false, OutcomePersisted: false);
         }
     }
+
+    private static EmailSubmissionResult Reuse(EmailAttempt existing, EmailMessageInput input)
+    {
+        var matches = existing.OriginalMessageHash is { } hash
+            ? hash == HashMessage(input)
+            : AuditJson.Write(existing.Message) == AuditJson.Write(input);
+        if (!matches) throw new AttemptConflictException(existing.AttemptId);
+        return new(existing.ToResult(), Reused: true, OutcomePersisted: true);
+    }
+
+    private static string HashMessage(EmailMessageInput message) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AuditJson.Write(message))));
 }

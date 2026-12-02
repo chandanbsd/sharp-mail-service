@@ -12,7 +12,7 @@ flowchart LR
 
 ## Walkthrough
 
-A callback supplies the attempt ID, or the service queries by transport and provider message ID. The recorder checks the original recipient list and hashes role, index and event ID for deduplication. Lookup reads both the attempt and events.
+A callback supplies the attempt ID, or the service queries by transport and provider message ID. The recorder checks the recipient list stored at submission, which contains only whitelist To addresses when redirected and hashes role, index and event ID for deduplication. Lookup reads both the attempt and events.
 
 `src/SharpMail.Core/Services/EmailAuditService.cs`
 
