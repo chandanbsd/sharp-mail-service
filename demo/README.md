@@ -110,3 +110,11 @@ Pass `sql`, `blobs`, or `cosmos` after `--` to verify individual sinks. The [wal
 The demo uses gateway mode and HTTPS for the Cosmos DB emulator. The development certificate exception is scoped to the configured emulator endpoint. Use normal TLS validation and authenticated clients for Azure resources. [Microsoft's Cosmos DB emulator documentation](https://learn.microsoft.com/en-us/azure/cosmos-db/emulator-linux)
 
 The API container publishes a Debug build with portable symbols. To trace a request, attach a debugger to the selected API container's `dotnet` process and set a breakpoint in `EmailSubmissionService.SubmitAsync`. [Microsoft's container attachment guide](https://learn.microsoft.com/en-us/visualstudio/debugger/attach-to-process-running-in-docker-container)
+
+## Observe email state on Azure Service Bus
+
+Use a Service Bus namespace with a topic named `email-state` and a subscription named `demo-listener`. Before starting Aspire, set its `ConnectionStrings__EmailStateBus` environment variable to a namespace connection string with Send and Listen permissions. Aspire passes the setting to the demo APIs. Leaving it unset runs the SMTP and webhook walkthrough on their own.
+
+Run `dotnet run demo/Walkthrough.cs -- blobs` with the services running. In the Aspire dashboard, search the API logs for the receipt attempt ID printed by the walkthrough. The APIs share a subscription, so different API instances can log events for the same attempt. Expect `Accepted` from SMTP, then webhook events `Delivered` for To[0] and `Bounced` for Cc[0]. The rejected send has a separate attempt ID and produces `Failed`. A REST sender that reports SDK acceptance follows the same submission path.
+
+The HTTP callback simulates an incoming provider webhook. The Service Bus subscription receives outgoing notifications of committed changes. Publication is best effort. If the process stops or the broker is unavailable after an audit write, the notification can be missed. Replaying a recorded change does not republish it. Service Bus can also redeliver a message to the listener.

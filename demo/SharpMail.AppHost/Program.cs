@@ -24,6 +24,9 @@ var cosmosEmulator = builder.AddContainer("cosmos", "mcr.microsoft.com/cosmosdb/
     .WithVolume("sharpmail-cosmos", "/data")
     .WithHttpsEndpoint(targetPort: 8081, name: "gateway");
 
+var emailStateBus = string.IsNullOrWhiteSpace(builder.Configuration["ConnectionStrings:EmailStateBus"])
+    ? null : builder.AddConnectionString("EmailStateBus");
+
 // Run the same API against three independent audit stores so clients can repeat the same workflow.
 AddDemoApi("sql", 18081)
     .WithReference(sqlAuditDatabase)
@@ -38,8 +41,9 @@ AddDemoApi("cosmos", 18083)
 
 builder.Build().Run();
 
-IResourceBuilder<ContainerResource> AddDemoApi(string auditSink, int hostPort) =>
-    builder.AddDockerfile($"api-{auditSink}", "../..", "demo/SharpMail.Demo.Api/Dockerfile")
+IResourceBuilder<ContainerResource> AddDemoApi(string auditSink, int hostPort)
+{
+    var api = builder.AddDockerfile($"api-{auditSink}", "../..", "demo/SharpMail.Demo.Api/Dockerfile")
         .WithHttpEndpoint(port: hostPort, targetPort: 8080)
         .WithHttpHealthCheck("/")
         .WithUrlForEndpoint("http", _ => new() { Url = "/openapi/v1.json", DisplayText = "OpenAPI document" })
@@ -47,3 +51,6 @@ IResourceBuilder<ContainerResource> AddDemoApi(string auditSink, int hostPort) =
         .WithEnvironment("EmailAudit__Sink", auditSink)
         .WithEnvironment("Mailpit__SmtpEndpoint", mailpit.GetEndpoint("smtp"))
         .WaitFor(mailpit);
+    if (emailStateBus is not null) api.WithReference(emailStateBus);
+    return api;
+}

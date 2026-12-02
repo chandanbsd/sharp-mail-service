@@ -26,11 +26,8 @@ internal sealed class EmailAuditService(
             throw new ArgumentException("Supply a delivery kind and occurrence time.");
         if (attemptId is null)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(transport);
-            ArgumentException.ThrowIfNullOrWhiteSpace(providerMessageId);
-            var matches = await dataContext.FindByProviderIdAsync(transport, providerMessageId, token);
-            if (matches.Count != 1) return null;
-            attemptId = matches[0];
+            attemptId = await dataContext.ResolveProviderAttemptAsync(transport, providerMessageId, token);
+            if (attemptId is null) return null;
         }
         var attempt = await dataContext.FindAsync(attemptId.Value, token);
         if (attempt is null) return null;

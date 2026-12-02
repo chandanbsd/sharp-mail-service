@@ -1,3 +1,6 @@
+using Azure.Messaging.ServiceBus;
+using SharpMail.Demo.Api.Messaging;
+using SharpMail.Demo.Business.Services;
 using System.Text.Json.Serialization;
 using SharpMail.Demo.Api.ErrorHandling;
 using SharpMail.Demo.Business.Extensions;
@@ -15,6 +18,16 @@ builder.Services.AddExceptionHandler<EmailRequestExceptionHandler>();
 builder.Services.AddAuditedEmailWorkflow();
 builder.Services.AddMailpitEmailTransport(builder.Configuration);
 builder.Services.AddDemoAuditSink(builder.Configuration, builder.Environment.IsDevelopment());
+
+if (builder.Configuration.GetConnectionString("EmailStateBus") is { Length: > 0 } connection)
+{
+    const string topic = "email-state";
+    builder.Services.AddSingleton(_ => new ServiceBusClient(connection));
+    builder.Services.AddSingleton(sp => sp.GetRequiredService<ServiceBusClient>().CreateSender(topic));
+    builder.Services.AddSingleton(sp => sp.GetRequiredService<ServiceBusClient>().CreateProcessor(topic, "demo-listener"));
+    builder.Services.AddSingleton<IEmailStatePublisher, EmailStateBus>();
+    builder.Services.AddHostedService<EmailStateListener>();
+}
 
 var app = builder.Build();
 
