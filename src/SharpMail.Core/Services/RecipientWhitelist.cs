@@ -16,22 +16,6 @@ internal static partial class RecipientWhitelist
     {
         if (configuration is null) return message;
 
-        // Treat each provider's array as a unit. Indexed merging could retain recipients
-        // from a longer, lower-priority whitelist after an environment override.
-        if (configuration is IConfigurationRoot root)
-        {
-            foreach (var provider in root.Providers.Reverse())
-            {
-                var keys = provider.GetChildKeys([], Key).ToArray();
-                if (keys.Length > 0)
-                    return Redirect(message, keys.Select(key =>
-                        int.TryParse(key, out _) && provider.TryGet($"{Key}:{key}", out var value) ? value : null));
-                if (provider.TryGet(Key, out var scalar))
-                    return scalar is null ? message : throw new RecipientWhitelistException();
-            }
-            return message;
-        }
-
         var section = configuration.GetSection(Key);
         var children = section.GetChildren().ToArray();
         if (children.Length > 0)
