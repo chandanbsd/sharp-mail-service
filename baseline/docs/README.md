@@ -34,7 +34,6 @@ For optional Service Bus setup and the expected listener output, see [Deployment
 | src/ | [Architecture](architecture/README.md) shows how the six library packages interact. |
 | demo/ | [Deployment](deploy/README.md) explains the Aspire host and the three APIs. |
 | baseline/docs/ | Follow the [course](course/README.md) or browse [features](features/README.md), the [glossary](reference/glossary.md) and the [file map](reference/file-map.md). |
-| docs/ | The original [design review](../../docs/design.md) describes the lifecycle. |
 
 ## Configuration
 

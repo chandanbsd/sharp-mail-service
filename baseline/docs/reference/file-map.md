@@ -21,4 +21,3 @@ covers: finding the runtime, storage adapters, demo and repository guidance
 | `.github/workflows/` | Baseline validation workflow | [Deployment](../deploy/README.md) |
 | `.agents/skills/` | Repository baseline workflows | [Baseline](../../baseline.md) |
 | `baseline/` | Standards, decisions, documentation and checks | [Baseline](../../baseline.md) |
-| `docs/` | Original design review | [Design review](../../../docs/design.md) |
