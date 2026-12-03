@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../SharpMail.Templates/SharpMail.Templates.csproj" />
+
+    <None Update="Schema/SqlServer.sql" Pack="true" PackagePath="content/Schema" />
+  </ItemGroup>
+</Project>

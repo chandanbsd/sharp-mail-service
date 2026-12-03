@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/SharpMail.Rendering.Templates/SharpMail.Rendering.Templates.csproj" />
+    <Project Path="tests/SharpMail.Rendering.Verification/SharpMail.Rendering.Verification.csproj" />
+  </Folder>
   <Folder Name="/demo/">
     <Project Path="demo/SharpMail.AppHost/SharpMail.AppHost.csproj" />
     <Project Path="demo/SharpMail.Demo.Api/SharpMail.Demo.Api.csproj" />
@@ -9,7 +13,15 @@
     <Project Path="src/SharpMail.Core/SharpMail.Core.csproj" />
     <Project Path="src/SharpMail.Data/SharpMail.Data.csproj" />
   </Folder>
+  <Folder Name="/src/Templates/">
+    <Project Path="src/SharpMail.Templates/SharpMail.Templates.csproj" />
+    <Project Path="src/SharpMail.Templates.Files/SharpMail.Templates.Files.csproj" />
+    <Project Path="src/SharpMail.Templates.Sql/SharpMail.Templates.Sql.csproj" />
+    <Project Path="src/SharpMail.Templates.AzureBlobStorage/SharpMail.Templates.AzureBlobStorage.csproj" />
+    <Project Path="src/SharpMail.Templates.AzureCosmosDb/SharpMail.Templates.AzureCosmosDb.csproj" />
+  </Folder>
   <Folder Name="/src/Renderers/">
+    <Project Path="src/SharpMail.Renderer.Razor/SharpMail.Renderer.Razor.csproj" />
     <Project Path="src/SharpMail.Renderer.Liquid/SharpMail.Renderer.Liquid.csproj" />
   </Folder>
   <Folder Name="/src/Contexts/">

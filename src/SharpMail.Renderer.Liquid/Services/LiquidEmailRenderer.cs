@@ -2,53 +2,56 @@ using System.Text.Encodings.Web;
 using Fluid;
 using SharpMail.Core.Services.Interfaces;
 using SharpMail.Data.Models;
+using SharpMail.Templates;
+using SharpMail.Templates.Interfaces;
+using SharpMail.Templates.Models;
 
 namespace SharpMail.Renderer.Liquid.Services;
 
-internal sealed class LiquidEmailRenderer(
-    string rootDirectory) : ITemplateRenderer
+public sealed class LiquidEmailRenderer(IEmailTemplateSource? source = null) : ITemplateRenderer
 {
     private readonly FluidParser parser = new();
     private readonly TemplateOptions options = new TemplateOptionsBuilder().WithStrictVariables(true)
         .WithStrictFilters(true).WithMaxSteps(100_000).Build();
 
     public async Task<TemplateRenderResult> RenderAsync(string templateKey, IReadOnlyDictionary<string, string> model,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(templateKey);
         ArgumentNullException.ThrowIfNull(model);
-        if (templateKey.Split('/').Any(segment => segment.Length == 0 ||
-            segment.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_')))
-            throw new ArgumentException("Use alphanumeric template folders, hyphens or underscores.");
-        var directory = Path.Combine(rootDirectory, templateKey);
-        var subject = await RenderFileAsync("subject.liquid", null)
-            ?? throw new ArgumentException("Template subject was not found.");
-        subject = subject.TrimEnd('\r', '\n');
-        if (string.IsNullOrWhiteSpace(subject) || subject.IndexOfAny(['\r', '\n']) >= 0)
-            throw new ArgumentException("Rendered subject must occupy one line.");
-        var html = await RenderFileAsync("body.html.liquid", HtmlEncoder.Default);
-        var text = await RenderFileAsync("body.txt.liquid", null);
-        if (html is null && text is null) throw new ArgumentException("Template requires a body.");
-        return new(subject, html, text);
+        if (source is null) throw new InvalidOperationException("Register a template source to render by key, or supply EmailTemplate content.");
+        var template = await source.GetAsync(templateKey, cancellationToken)
+            ?? throw new ArgumentException("Template was not found.", nameof(templateKey));
+        return await RenderAsync(template, model, cancellationToken);
+    }
 
-        async Task<string?> RenderFileAsync(string name, TextEncoder? encoder)
+    public async Task<TemplateRenderResult> RenderAsync(EmailTemplate template, IReadOnlyDictionary<string, string> model,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(template.Subject);
+        var subject = await RenderPartAsync(template.Subject, null);
+        var html = await RenderPartAsync(template.HtmlBody, HtmlEncoder.Default);
+        var text = await RenderPartAsync(template.TextBody, null);
+        return RenderedEmail.Create(subject!, html, text);
+
+        async Task<string?> RenderPartAsync(string? content, TextEncoder? encoder)
         {
-            var path = Path.Combine(directory, name);
-            if (!File.Exists(path)) return null;
-            var source = await File.ReadAllTextAsync(path, cancellationToken);
-            if (!parser.TryParse(source, out var template, out var parseError))
-                throw new ArgumentException($"Invalid template {name}: {parseError}");
+            cancellationToken.ThrowIfCancellationRequested();
+            if (content is null) return null;
+            if (!parser.TryParse(content, out var parsed, out var parseError))
+                throw new ArgumentException($"Invalid template: {parseError}");
             var context = new TemplateContext(options);
             foreach (var entry in model) context.SetValue(entry.Key, entry.Value);
             try
             {
-                return encoder is null
-                    ? await template.RenderAsync(context)
-                    : await template.RenderAsync(context, encoder);
+                var result = encoder is null ? await parsed.RenderAsync(context) : await parsed.RenderAsync(context, encoder);
+                cancellationToken.ThrowIfCancellationRequested();
+                return result;
             }
-            catch (InvalidOperationException error)
+            catch (Exception error) when (error is InvalidOperationException or FluidException)
             {
-                throw new ArgumentException($"Could not render {name}: {error.Message}", error);
+                throw new ArgumentException($"Could not render template: {error.Message}", error);
             }
         }
     }

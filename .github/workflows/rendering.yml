@@ -1,0 +1,23 @@
+name: Rendering verification
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build SharpMail.slnx --configuration Release
+      - run: dotnet publish tests/SharpMail.Rendering.Verification --configuration Release --output "${{ runner.temp }}/rendering"
+      - name: Verify published templates without Razor source files
+        working-directory: ${{ runner.temp }}/rendering
+        run: |
+          if find . -name '*.cshtml' -print -quit | grep -q .; then
+            echo 'Unexpected Razor source in publish output'
+            exit 1
+          fi
+          dotnet SharpMail.Rendering.Verification.dll

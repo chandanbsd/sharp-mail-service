@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../SharpMail.Templates/SharpMail.Templates.csproj" />
+
+  </ItemGroup>
+</Project>

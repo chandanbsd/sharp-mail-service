@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SharpMail.Rendering.Templates/SharpMail.Rendering.Templates.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/SharpMail.Renderer.Liquid/SharpMail.Renderer.Liquid.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Renderer.Razor/SharpMail.Renderer.Razor.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Templates.Sql/SharpMail.Templates.Sql.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Templates.AzureBlobStorage/SharpMail.Templates.AzureBlobStorage.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Templates.AzureCosmosDb/SharpMail.Templates.AzureCosmosDb.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageReference Include="Moq" Version="4.20.72" />
+  </ItemGroup>
+</Project>
