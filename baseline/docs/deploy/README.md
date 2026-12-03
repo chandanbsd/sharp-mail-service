@@ -14,7 +14,7 @@ flowchart LR
 
 ## Environments
 
-The local AppHost builds three copies of the API. Each exposes an OpenAPI document at `/openapi/v1.json` on localhost. SQL uses port 18081, Blob 18082 and Cosmos 18083. Mailpit's inbox uses 18025. GitHub Actions runs the baseline check on Ubuntu.
+The local AppHost builds three copies of the API. Each exposes an OpenAPI document at `/openapi/v1.json` on localhost. SQL uses port 18081, Blob 18082 and Cosmos 18083. Mailpit's inbox uses 18025. GitHub Actions runs the baseline check and rendering verification on Ubuntu.
 
 ## Configuration and secrets
 
@@ -37,10 +37,19 @@ The local AppHost builds three copies of the API. Each exposes an OpenAPI docume
 
 ```mermaid
 flowchart LR
-  PR[Pull request or push to main or master] --> Checkout --> Tools[Python and Mermaid CLI] --> Check[Baseline check]
+  PR[Pull request or push] --> Checkout
+  Checkout --> Tools[Python and Mermaid CLI] --> Check[Baseline check]
+  Checkout --> SDK[.NET SDK] --> Build[Release build] --> Publish[Publish verification app]
+  Publish --> Sources[Reject cshtml source files] --> Verify[Run published verification]
 ```
 
-The checked-in workflow validates baseline documentation. Locally, the API Dockerfile publishes a Debug build and copies its output into the .NET 11 ASP.NET runtime image.
+The baseline workflow validates documentation on pull requests and pushes to main or master. The rendering workflow runs on pull requests and pushes to main; it builds the solution, publishes the verification application to a temporary directory, rejects any `.cshtml` files there, and executes the published DLL. Blob and Cosmos cases mock SDK responses; SQL uses SQLite. This does not verify live Azure resources.
+
+`dotnet build SharpMail.slnx --no-restore --configuration Release -m:1` ran on d7c4de3: zero warnings and errors. `dotnet run --project tests/SharpMail.Rendering.Verification --configuration Release --no-build --no-restore` ran on d7c4de3 with a checkout-local temporary directory: passed. CI publish commands were not run in this documentation stage.
+
+Template sources need host provisioning separate from audit stores. Files use a root directory; SQL needs the `SharpMailTemplates` schema and a connection factory; Blob needs a container client; Cosmos needs a container partitioned by `/templateKey`. Apply `src/SharpMail.Templates.Sql/Schema/SqlServer.sql` to the template database (not run). A Cosmos item for `orders/receipt` uses `id: "orders%2Freceipt"` and `templateKey: "orders/receipt"`. Clients and credentials are host-supplied; these packages add no configuration keys. Compiled Razor templates ship in application assemblies and change when those assemblies are rebuilt and deployed. Rolling back an application does not restore externally authored template content.
+
+Locally, the API Dockerfile publishes a Debug build and copies its output into the .NET 11 ASP.NET runtime image.
 
 ## Deploying and rolling back
 
