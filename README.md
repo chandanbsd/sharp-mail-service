@@ -1,6 +1,6 @@
 # SharpMail
 
-SharpMail records the finalized message before invoking an application's mailer and lets support retrieve the exact attempt later. An attempt includes the sender, reply-to, ordered To/Cc/Bcc lists, subject, both supplied bodies, correlation ID, UTC timestamps, SDK outcome, and recipient delivery history. The [design review](docs/design.md) explains the lifecycle.
+SharpMail records the finalized message before invoking an application's mailer and lets support retrieve the exact attempt later. An attempt includes the sender, reply-to, ordered To/Cc/Bcc lists, subject, both supplied bodies, correlation ID, UTC timestamps, SDK outcome, and recipient delivery history. The [architecture guide](baseline/docs/architecture/README.md) explains the lifecycle.
 
 ## Library structure
 

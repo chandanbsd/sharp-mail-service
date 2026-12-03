@@ -1,5 +1,5 @@
 # Architecture
-covers: how a host records a message, submits it once and retrieves recipient history
+covers: how a host renders content, records a message, submits it once and retrieves recipient history
 
 ## What the system is
 
@@ -36,7 +36,10 @@ flowchart TD
 |---|---|
 | Data | Owns message, attempt and event records, JSON representation, event identity and the storage interface. |
 | Core | Depends on Data. Validates submissions, applies configured redirection using Fluid, invokes the sender and resolves delivery notifications. |
-| Renderer.Liquid | Implements the Core renderer contract using Fluid and files under a host-supplied root. |
+| Renderer.Liquid | Implements the Core renderer contract using Fluid with supplied content or a template source. |
+| Templates | Depends on Data. Defines template content, source contract, key validation and rendered-content validation. |
+| Templates.Files, Templates.Sql, Templates.AzureBlobStorage, Templates.AzureCosmosDb | Depend on Templates. Read Liquid content from files, SQL rows, Blob JSON or Cosmos items; do not write templates. |
+| Renderer.Razor | Depends on Core and Templates. Uses ASP.NET Core MVC to render compiled views from application assemblies. |
 | Context.AzureSqlServer | Implements Data's storage interface with EF Core, a JSON payload per row and separately keyed delivery rows. |
 | Context.AzureBlobStorage | Uses Data's contracts to create separate snapshot, completion, provider lookup and event blobs. |
 | Context.AzureCosmosDb | Stores Data's attempt and event payloads in items partitioned by attempt ID. |
@@ -46,11 +49,13 @@ flowchart TD
 ```mermaid
 sequenceDiagram
   participant H as Host
-  participant R as Liquid renderer
-  participant F as Template directory
-  H->>R: Preview template key with model
-  R->>F: Read subject and available body files
-  R-->>H: Subject and rendered bodies
+  participant R as Renderer
+  participant T as Template source or compiled views
+  H->>R: Render key and model
+  R->>T: Read Liquid content or resolve compiled Razor views
+  T-->>R: Subject and available bodies
+  R->>R: Render and validate final content
+  R-->>H: TemplateRenderResult
 ```
 
 ```mermaid
@@ -137,4 +142,6 @@ A host supplies an `IEmailSender` and calls `AddSharpMail<TSender>()` to registe
 | `AddBlobEmailAudit` | An existing BlobContainerClient for the audit container. |
 | `AddCosmosEmailAudit` | A Cosmos Container partitioned by /attemptId. |
 
-A host can pass final content directly or register the optional renderer with `AddLiquidEmailTemplates(rootDirectory)`.
+A host can pass final content directly. Liquid registration accepts a root directory, an `IEmailTemplateSource`, or no source when callers supply `EmailTemplate` directly. Razor registration accepts assemblies containing compiled views with `AddRazorEmailTemplates(assemblies)`. Both register their concrete renderer; `TryAdd` keeps the first registration for `ITemplateRenderer`. Liquid is transient and Razor is scoped.
+
+Built-in sources validate slash-separated keys whose segments contain only ASCII letters, digits, hyphens and underscores. They return null for missing templates; renderers require a subject and at least one body. Final subject validation removes trailing CR/LF and rejects blank or remaining multiline subjects. Liquid uses strict variables and filters, a 100,000-step limit and HTML encoding only for the HTML body. Razor retains MVC encoding for every view and uses compiled application parts without view-start execution. Template storage is independent of audit storage.
