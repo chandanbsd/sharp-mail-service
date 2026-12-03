@@ -3,7 +3,7 @@ covers: building the libraries, running the local demo and finding the audit doc
 
 ## What this is
 
-SharpMail records a finalized email before handing it to an application's sender. A support engineer can retrieve the message, its SDK outcome and recipient history by attempt ID.
+SharpMail records a finalized email before handing it to an application's sender. A support engineer can retrieve the message, its SDK outcome and recipient history by attempt ID. Optional Liquid and compiled Razor renderers produce final content before submission; Liquid can read files, SQL, Blob or Cosmos templates.
 
 ```mermaid
 flowchart LR
@@ -20,10 +20,12 @@ Install the .NET 11.0.100 SDK or a compatible 11.0.1xx patch. The local demo als
 ## Get it running
 
 1. Clone with `git clone git@github.com:chandanbsd/sharp-mail-service.git` (not run), then enter the checkout with `cd sharp-mail-service` (not run).
-2. Build with `dotnet build` (not run with restore). Using existing restored dependencies, `dotnet build --no-restore -m:1` ran on f5ae361 and built all eight projects with zero warnings and errors.
+2. Build with `dotnet build` (not run with restore). Using existing restored dependencies, `dotnet build SharpMail.slnx --no-restore --configuration Release -m:1` ran on d7c4de3 with zero warnings and errors.
 3. Launch from the root with `ASPIRE_CONTAINER_RUNTIME=podman aspire run` (not run). Wait for the store and API to become ready in the dashboard.
 4. Open `http://localhost:18081/openapi/v1.json`. Use POST /attempt-ids and copy the ID into the PUT /attempts/{id} receipt example. Read the same ID with GET /attempts/{id}.
 5. With the demo running, `dotnet run demo/Walkthrough.cs -- sql` exercises the local SQL API (not run). It checks preview, repeats, conflicts, callbacks, SDK rejection and concurrent submissions.
+
+To verify rendering without running the demo, use `dotnet run --project tests/SharpMail.Rendering.Verification --configuration Release --no-build --no-restore` after the Release build. It ran on d7c4de3 with a checkout-local temporary directory and passed file, SQLite, Blob/Cosmos SDK mock, Liquid, compiled Razor and final-content submission checks. See the [rendering walkthrough](course/01-preview.md) for host registration and template layouts.
 
 For optional Service Bus setup and the expected listener output, see [Deployment](deploy/README.md) and [Email state notifications](features/state-notifications.md).
 
@@ -31,7 +33,7 @@ For optional Service Bus setup and the expected listener output, see [Deployment
 
 | Folder | Start here |
 |---|---|
-| src/ | [Architecture](architecture/README.md) shows how the six library packages interact. |
+| src/ | [Architecture](architecture/README.md) shows how the library packages interact. |
 | demo/ | [Deployment](deploy/README.md) explains the Aspire host and the three APIs. |
 | baseline/docs/ | Follow the [course](course/README.md) or browse [features](features/README.md), the [glossary](reference/glossary.md) and the [file map](reference/file-map.md). |
 
