@@ -18,13 +18,16 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  UI[Scalar or walkthrough] -->|HTTP| A[SQL API]
+  UI[HTTP client or walkthrough] -->|HTTP| A[SQL API]
   UI -->|HTTP| B[Blob API]
   UI -->|HTTP| C[Cosmos API]
   A --> SQL[Azure SQL]
   B --> Blob[Azurite]
   C --> Cosmos[Cosmos emulator]
   A & B & C -->|SMTP| Inbox[Mailpit]
+  A & B & C -->|Optional publication| Topic[email-state topic]
+  Topic --> Subscription[demo-listener subscription]
+  Subscription -->|One receiving instance| Logs[Demo API logs]
 ```
 
 ## Components
@@ -88,6 +91,23 @@ sequenceDiagram
   A-->>H: Snapshot and history ordered by occurrence time
 ```
 
+The demo business workflow publishes after a new submission outcome is persisted or a recipient event is appended. The API owns the optional Service Bus sender and hosted listener. All three API instances consume the same subscription.
+
+```mermaid
+sequenceDiagram
+  participant W as Demo workflow
+  participant S as SharpMail
+  participant B as Service Bus
+  participant L as Demo listener
+  W->>S: Submit or record callback
+  S-->>W: Persistence result
+  opt New outcome or appended event
+    W->>B: Publish state keyed by attempt ID
+    B->>L: Deliver from shared subscription
+    L->>L: Log attempt and recipient position if present
+  end
+```
+
 ## Data
 
 ```mermaid
@@ -104,6 +124,8 @@ Submission writes the versioned snapshot and SDK outcome. Audit writes each even
 ## Failure model
 
 A failed initial write prevents sender invocation. If completion fails after invocation, the result carries the observed status and `OutcomePersisted=false`. A lookup can still show Pending. An exact repeat reads the stored state, even while the original call is running. SDK acceptance and delivery to a recipient are recorded independently.
+
+Publication is best effort. A process stop or broker failure after the audit write can leave a gap. A retry that reuses the stored result skips publication. The broker may redeliver a message.
 
 ## Interfaces and contracts
 

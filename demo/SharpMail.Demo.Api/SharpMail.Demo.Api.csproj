@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <PackageReference Include="Azure.Messaging.ServiceBus" Version="7.20.1" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
     <ProjectReference Include="../SharpMail.Demo.Business/SharpMail.Demo.Business.csproj" />
     <ProjectReference Include="../SharpMail.Demo.Data/SharpMail.Demo.Data.csproj" />

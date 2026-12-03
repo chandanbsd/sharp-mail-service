@@ -19,6 +19,6 @@ covers: the terms used to describe submission and recipient history
 | Provider message ID | Adapter-supplied message identifier resolved within a transport. | [History](../course/03-history.md) |
 | Recipient position | Zero-based index within the stored outgoing To, Cc or Bcc list. | [History](../course/03-history.md) |
 | Recipient whitelist | Host-configured list that replaces To and clears Cc and Bcc before storage and sending. | [Recipient whitelist](../features/recipient-whitelist.md) |
-| Scalar | Interactive HTTP client provided by the demo API. | [Deployment](../deploy/README.md) |
+| Service Bus subscription | Receives topic messages for competing demo listeners. Each broker message uses the attempt ID as its correlation ID. | [Email state notifications](../features/state-notifications.md) |
 | Snapshot | Finalized message and attempt metadata recorded before sender invocation. | [Architecture](../architecture/README.md) |
 | Transport | Adapter name recorded with the attempt and used for provider lookup. | [History](../course/03-history.md) |

@@ -22,8 +22,10 @@ Install the .NET 11.0.100 SDK or a compatible 11.0.1xx patch. The local demo als
 1. Clone with `git clone git@github.com:chandanbsd/sharp-mail-service.git` (not run), then enter the checkout with `cd sharp-mail-service` (not run).
 2. Build with `dotnet build` (not run with restore). Using existing restored dependencies, `dotnet build --no-restore -m:1` ran on f5ae361 and built all eight projects with zero warnings and errors.
 3. Launch from the root with `ASPIRE_CONTAINER_RUNTIME=podman aspire run` (not run). Wait for the store and API to become ready in the dashboard.
-4. Open `http://localhost:18081/scalar`. Use POST /attempt-ids and copy the ID into the PUT /attempts/{id} receipt example. Read the same ID with GET /attempts/{id}.
+4. Open `http://localhost:18081/openapi/v1.json`. Use POST /attempt-ids and copy the ID into the PUT /attempts/{id} receipt example. Read the same ID with GET /attempts/{id}.
 5. With the demo running, `dotnet run demo/Walkthrough.cs -- sql` exercises the local SQL API (not run). It checks preview, repeats, conflicts, callbacks, SDK rejection and concurrent submissions.
+
+For optional Service Bus setup and the expected listener output, see [Deployment](deploy/README.md) and [Email state notifications](features/state-notifications.md).
 
 ## Repo map
 
@@ -40,10 +42,11 @@ Install the .NET 11.0.100 SDK or a compatible 11.0.1xx patch. The local demo als
 |---|---|---|---|
 | `SharpMail__RecipientWhitelist__0` | First redirect address. Use consecutive indexes for additional recipients. | Optional host setting. Omit the list to preserve addressing. | No |
 | `SharpMail__WhitelistHeaderTemplateDirectory` | Directory containing optional HTML and text Liquid headers | Optional host setting. Missing files use embedded headers. | No |
-| AuditProvider | Selects the audit store | Set per API by Aspire | No |
-| MailpitEndpoint | Identifies the demo sender's SMTP endpoint | Supplied by Aspire | No |
-| StoreEndpoint | Addresses the Blob or Cosmos emulator | Supplied for the selected provider | No |
-| StorageKey | Authenticates to Azurite | Supplied for Blob | Yes |
+| EmailAudit__Sink | Selects the audit store | Set per API by Aspire | No |
+| Mailpit__SmtpEndpoint | Identifies the demo sender's SMTP endpoint | Supplied by Aspire | No |
+| EmailAudit__BlobServiceEndpoint or EmailAudit__CosmosEmulatorEndpoint | Addresses the Blob or Cosmos emulator | Supplied for the selected provider | No |
+| EmailAudit__BlobAccountKey | Authenticates to Azurite | Supplied for Blob | Yes |
+| `ConnectionStrings__EmailStateBus` | Namespace connection for state publication and listening | Optional AppHost secret, omitted by default | Yes |
 | ConnectionStrings__SharpMail | Connects to the SQL database | Supplied for SQL | Yes |
 
 ## Troubleshooting
@@ -52,4 +55,4 @@ Install the .NET 11.0.100 SDK or a compatible 11.0.1xx patch. The local demo als
 |---|---|---|
 | SDK selection fails | Compare the installed patch with global.json | Select a compatible 11.0.1xx SDK. |
 | Receipt lookup returns 404 | Compare the API port with the one used to submit | Use the original backend and attempt ID. |
-| Startup pauses | Read the selected storage resource's dashboard logs | Wait for initialization before opening Scalar. |
+| Startup pauses | Read the selected storage resource's dashboard logs | Wait for initialization before opening the OpenAPI document. |

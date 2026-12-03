@@ -1,13 +1,16 @@
 using SharpMail.Core.Models;
 using SharpMail.Core.Services.Interfaces;
 using SharpMail.Data.Models;
+using SharpMail.Data.Interfaces;
 
 namespace SharpMail.Demo.Business.Services;
 
 public sealed class AuditedEmailWorkflow(
     ITemplateRenderer templateRenderer,
     IEmailSubmissionService emailSubmissionService,
-    IEmailAuditService emailAuditService)
+    IEmailAuditService emailAuditService,
+    IEmailAuditDataContext auditContext,
+    IEmailStatePublisher? publisher = null)
 {
     public Task<TemplateRenderResult> RenderPreviewAsync(
         string templateKey,
@@ -18,7 +21,7 @@ public sealed class AuditedEmailWorkflow(
     // Allocate once per intended send. The order number can correlate several independent attempts.
     public Guid AllocateAttemptId() => emailSubmissionService.NewAttemptId();
 
-    public Task<EmailSubmissionResult> SubmitAsync(
+    public async Task<EmailSubmissionResult> SubmitAsync(
         Guid attemptId,
         string? correlationId,
         EmailMessageInput finalizedMessage,
@@ -26,13 +29,16 @@ public sealed class AuditedEmailWorkflow(
     {
         // Pass the exact content the caller approved. SharpMail persists this snapshot before SMTP
         // submission and uses it to recognize an unchanged retry of the same attempt.
-        return emailSubmissionService.SubmitAsync(attemptId, correlationId, finalizedMessage, cancellationToken);
+        var result = await emailSubmissionService.SubmitAsync(attemptId, correlationId, finalizedMessage, cancellationToken);
+        if (publisher is not null && result.OutcomePersisted && !result.Reused)
+            await publisher.PublishAsync(new(attemptId, result.Attempt.Status.ToString()), CancellationToken.None);
+        return result;
     }
 
     public Task<EmailAuditResult?> GetAuditAsync(Guid attemptId, CancellationToken cancellationToken) =>
         emailAuditService.GetAsync(attemptId, cancellationToken);
 
-    public Task<bool?> RecordDeliveryAsync(
+    public async Task<bool?> RecordDeliveryAsync(
         Guid? attemptId,
         string? transport,
         string? providerMessageId,
@@ -41,6 +47,16 @@ public sealed class AuditedEmailWorkflow(
     {
         // Prefer an echoed attempt ID. Later callbacks can also resolve by transport and provider ID.
         // A stable provider event ID and the original recipient position make redelivery idempotent.
-        return emailAuditService.RecordAsync(attemptId, transport, providerMessageId, notification, cancellationToken);
+        if (publisher is not null && attemptId is null)
+        {
+            attemptId = await auditContext.ResolveProviderAttemptAsync(transport, providerMessageId, cancellationToken);
+            if (attemptId is null) return null;
+        }
+
+        var appended = await emailAuditService.RecordAsync(attemptId, transport, providerMessageId, notification, cancellationToken);
+        if (publisher is not null && appended == true)
+            await publisher.PublishAsync(new(attemptId!.Value, notification.Kind.ToString(),
+                notification.RecipientRole, notification.RecipientIndex, notification.EventId), CancellationToken.None);
+        return appended;
     }
 }
