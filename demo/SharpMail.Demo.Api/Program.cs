@@ -1,9 +1,9 @@
-using Azure.Messaging.ServiceBus;
-using SharpMail.Demo.Api.Messaging;
-using SharpMail.Demo.Business.Services;
 using System.Text.Json.Serialization;
+using Azure.Messaging.ServiceBus;
 using SharpMail.Demo.Api.ErrorHandling;
+using SharpMail.Demo.Api.Messaging;
 using SharpMail.Demo.Business.Extensions;
+using SharpMail.Demo.Business.Services;
 using SharpMail.Demo.Data.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);

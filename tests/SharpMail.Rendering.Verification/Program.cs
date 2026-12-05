@@ -1,5 +1,3 @@
-using SharpMail.Rendering.Verification;
-
 using System.Net;
 using System.Text.Json;
 using Azure;
@@ -20,6 +18,7 @@ using SharpMail.Renderer.Liquid.Extensions;
 using SharpMail.Renderer.Liquid.Services;
 using SharpMail.Renderer.Razor.Extensions;
 using SharpMail.Renderer.Razor.Services;
+using SharpMail.Rendering.Verification;
 using SharpMail.Templates;
 using SharpMail.Templates.AzureBlobStorage.Services;
 using SharpMail.Templates.AzureCosmosDb.Services;
