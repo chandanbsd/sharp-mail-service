@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SharpMail.Core.Exceptions;
 using SharpMail.Core.Models;
@@ -16,8 +17,10 @@ internal sealed class EmailSubmissionService(
     IEmailSender sender,
     TimeProvider clock,
     IOptions<SharpMailOptions> options,
-    ILogger<EmailSubmissionService> logger) : IEmailSubmissionService
+    ILogger<EmailSubmissionService>? optionalLogger = null) : IEmailSubmissionService
 {
+    private readonly ILogger logger = (ILogger?)optionalLogger ?? NullLogger.Instance;
+
     public Guid NewAttemptId() => Guid.CreateVersion7();
 
     public async Task<EmailSubmissionResult> SubmitAsync(Guid attemptId, string? correlationId, EmailMessageInput message,
