@@ -25,6 +25,8 @@ internal sealed class SharpMailOptionsValidator(
             }
         }
 
+        if (options.MaxRecipients < 1) failures.Add("SharpMail:MaxRecipients must be at least 1.");
+        if (options.MaxMessageBytes < 1) failures.Add("SharpMail:MaxMessageBytes must be at least 1.");
         if (configuration is not null)
         {
             CheckKeys(SharpMailOptions.SectionName, SharpMailOptions.KnownKeys, failures);

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using SharpMail.Data.Models;
 using SharpMail.Demo.Api.Models;
 using SharpMail.Demo.Business.Services;
 
@@ -18,11 +19,11 @@ public sealed class DeliveryEventsController(
         DeliveryEventInput callback,
         CancellationToken cancellationToken)
     {
-        var appended = await emailWorkflow.RecordDeliveryAsync(
+        var result = await emailWorkflow.RecordDeliveryAsync(
             callback.AttemptId, callback.Transport, callback.ProviderMessageId, callback.Notification, cancellationToken);
 
-        return appended is { } wasAppended
-            ? Ok(new DeliveryEventResult(wasAppended))
+        return result != DeliveryRecordResult.Unmatched
+            ? Ok(new DeliveryEventResult(result))
             : Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: "Delivery callback could not be matched to an email attempt");
     }
 }

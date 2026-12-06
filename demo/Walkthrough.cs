@@ -93,13 +93,13 @@ internal sealed class Walkthrough(
         await VerifyDeliveryCallbackAsync(new
         {
             attemptId,
-            notification = new DeliveryNotificationInput("receipt-delivered", "To", 0, DeliveryKind.Delivered, occurredAtUtc)
+            notification = new DeliveryNotificationInput("receipt-delivered", "customer@demo.invalid", DeliveryKind.Delivered, occurredAtUtc)
         });
         await VerifyDeliveryCallbackAsync(new
         {
             submission.Attempt.Transport,
             submission.Attempt.ProviderMessageId,
-            notification = new DeliveryNotificationInput("receipt-bounced", "Cc", 0, DeliveryKind.Bounced, occurredAtUtc)
+            notification = new DeliveryNotificationInput("receipt-bounced", "accounts@demo.invalid", DeliveryKind.Bounced, occurredAtUtc)
         });
 
         var audit = await GetAuditAsync(attemptId);
@@ -107,8 +107,8 @@ internal sealed class Walkthrough(
             "The audit must retain the complete finalized envelope and both bodies.");
         Require(audit.Attempt.AcceptedBySdkAtUtc.HasValue, "Expected an SMTP acceptance timestamp.");
         Require(audit.DeliveryEvents.Count == 2 &&
-            audit.DeliveryEvents.Any(delivery => delivery.Notification is { RecipientRole: "To", Kind: DeliveryKind.Delivered }) &&
-            audit.DeliveryEvents.Any(delivery => delivery.Notification is { RecipientRole: "Cc", Kind: DeliveryKind.Bounced }),
+            audit.DeliveryEvents.Any(delivery => delivery.Notification is { RecipientAddress: "customer@demo.invalid", Kind: DeliveryKind.Delivered }) &&
+            audit.DeliveryEvents.Any(delivery => delivery.Notification is { RecipientAddress: "accounts@demo.invalid", Kind: DeliveryKind.Bounced }),
             "Expected two distinct recipient delivery events.");
         await VerifySingleCaptureAsync(attemptId);
         Console.WriteLine($"{new Uri(apiClient.BaseAddress!, AttemptPath(attemptId))} accepted once with two recipient events");

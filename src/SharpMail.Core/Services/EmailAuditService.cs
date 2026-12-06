@@ -19,31 +19,43 @@ internal sealed class EmailAuditService(
         return new(attempt.ToResult(), history);
     }
 
-    public async Task<bool?> RecordAsync(Guid? attemptId, string? transport, string? providerMessageId,
+    public async Task<DeliveryRecordResult> RecordAsync(Guid? attemptId, string? transport, string? providerMessageId,
         DeliveryNotificationInput notification, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(notification);
         ArgumentException.ThrowIfNullOrWhiteSpace(notification.EventId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(notification.RecipientAddress);
         if (!Enum.IsDefined(notification.Kind) || notification.OccurredAtUtc == default)
             throw new ArgumentException("Supply a delivery kind and occurrence time.");
+        if (notification.Reason is { Length: > AuditLimits.MaxReasonLength })
+            throw new ArgumentException($"A reason may not exceed {AuditLimits.MaxReasonLength} characters.");
         if (attemptId is null)
         {
             attemptId = await dataContext.ResolveProviderAttemptAsync(transport, providerMessageId, token);
-            if (attemptId is null) return null;
+            if (attemptId is null) return DeliveryRecordResult.Unmatched;
         }
+
         var attempt = await dataContext.FindAsync(attemptId.Value, token);
-        if (attempt is null) return null;
-        var recipients = notification.RecipientRole switch
+        if (attempt is null) return DeliveryRecordResult.Unmatched;
+        var address = notification.RecipientAddress.Trim().ToLowerInvariant();
+        if (!attempt.Message.RecipientAddresses().Contains(address))
+            throw new ArgumentException("The address is not a recipient of this attempt.");
+
+        var normalized = notification with { RecipientAddress = address, OccurredAtUtc = notification.OccurredAtUtc.ToUniversalTime() };
+        var appended = await dataContext.TryAppendAsync(attemptId.Value, new(normalized, clock.GetUtcNow()), token);
+
+        // A delivery proves the provider accepted the message, whatever the sender reported.
+        if (notification.Kind == DeliveryKind.Delivered && attempt.Status is SubmissionStatus.Pending or SubmissionStatus.Unknown)
         {
-            "To" => attempt.Message.To,
-            "Cc" => attempt.Message.Cc,
-            "Bcc" => attempt.Message.Bcc,
-            _ => throw new ArgumentException("Unknown recipient role.")
-        };
-        if ((uint)notification.RecipientIndex >= recipients.Length)
-            throw new ArgumentException("Recipient index is outside the stored list.");
-        var normalized = notification with { OccurredAtUtc = notification.OccurredAtUtc.ToUniversalTime() };
-        return await dataContext.TryAppendAsync(attemptId.Value, new(normalized, clock.GetUtcNow()), token);
+            var resolved = attempt with { Status = SubmissionStatus.Accepted } with
+            {
+                ResolvedAtUtc = clock.GetUtcNow(),
+                ResolutionReason = $"Delivered event {notification.EventId}"
+            };
+            await dataContext.TryResolveAsync(resolved, attempt.Status, token);
+        }
+
+        return appended ? DeliveryRecordResult.Recorded : DeliveryRecordResult.Duplicate;
     }
 
     public async Task<AttemptResolutionResult> ResolveAsync(Guid attemptId, SubmissionStatus status, string reason, CancellationToken token)

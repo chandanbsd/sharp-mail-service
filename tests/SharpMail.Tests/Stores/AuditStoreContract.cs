@@ -83,7 +83,7 @@ public abstract class AuditStoreContract
         var store = await StoreAsync();
         var attempt = NewAttempt();
         await store.TryCreateAsync(attempt, Token);
-        var delivery = new RecipientDeliveryEvent(new("e1", "To", 0, DeliveryKind.Delivered, DateTimeOffset.UtcNow), DateTimeOffset.UtcNow);
+        var delivery = new RecipientDeliveryEvent(new("e1", "to@example.com", DeliveryKind.Delivered, DateTimeOffset.UtcNow), DateTimeOffset.UtcNow);
         Assert.True(await store.TryAppendAsync(attempt.AttemptId, delivery, Token));
         Assert.False(await store.TryAppendAsync(attempt.AttemptId, delivery, Token));
         Assert.Single(await store.ReadEventsAsync(attempt.AttemptId, Token));
@@ -149,5 +149,40 @@ public abstract class AuditStoreContract
         var id = new string('p', SharpMail.Data.AuditLimits.MaxProviderMessageIdLength);
         Assert.True(await store.CompleteAsync(attempt with { Status = SubmissionStatus.Accepted, ProviderMessageId = id }, Token));
         Assert.Equal([attempt.AttemptId], await store.FindByProviderIdAsync(attempt.Transport, id, Token));
+    }
+
+    [Fact]
+    public async Task Attachments_headers_and_their_sizes_read_back_exactly()
+    {
+        var store = await StoreAsync();
+        var small = new byte[] { 1, 2, 3 };
+        var message = Samples.Message() with
+        {
+            Attachments = [new("a.bin", "application/octet-stream", small), new("empty.txt", "text/plain", [])],
+            Headers = [new("List-Unsubscribe", "<mailto:u@example.com>")]
+        };
+        var attempt = NewAttempt(message: message.Normalize());
+        await store.TryCreateAsync(attempt, Token);
+        var found = (await store.FindAsync(attempt.AttemptId, Token))!.Message;
+        Assert.Equal(small, found.Attachments[0].Content);
+        Assert.Equal(3, found.Attachments[0].Length);
+        Assert.Equal(0, found.Attachments[1].Length);
+        Assert.Equal("List-Unsubscribe", found.Headers.Single().Name);
+    }
+
+    [Fact]
+    public async Task A_message_at_the_default_size_limit_is_held_and_survives_completion()
+    {
+        var store = await StoreAsync();
+        var content = new byte[10 * 1024 * 1024 - 1000];
+        Random.Shared.NextBytes(content);
+        var message = (Samples.Message() with { Attachments = [new("big.bin", "application/octet-stream", content)] }).Normalize();
+        var attempt = NewAttempt(message: message);
+        Assert.True(await store.TryCreateAsync(attempt, Token));
+        Assert.Equal(content, (await store.FindAsync(attempt.AttemptId, Token))!.Message.Attachments[0].Content);
+        Assert.True(await store.CompleteAsync(attempt with { Status = SubmissionStatus.Accepted }, Token));
+        var completed = (await store.FindAsync(attempt.AttemptId, Token))!;
+        Assert.Equal(SubmissionStatus.Accepted, completed.Status);
+        Assert.Equal(content, completed.Message.Attachments[0].Content);
     }
 }

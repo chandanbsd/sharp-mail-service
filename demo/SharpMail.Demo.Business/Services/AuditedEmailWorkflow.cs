@@ -38,7 +38,7 @@ public sealed class AuditedEmailWorkflow(
     public Task<EmailAuditResult?> GetAuditAsync(Guid attemptId, CancellationToken cancellationToken) =>
         emailAuditService.GetAsync(attemptId, cancellationToken);
 
-    public async Task<bool?> RecordDeliveryAsync(
+    public async Task<DeliveryRecordResult> RecordDeliveryAsync(
         Guid? attemptId,
         string? transport,
         string? providerMessageId,
@@ -50,13 +50,13 @@ public sealed class AuditedEmailWorkflow(
         if (publisher is not null && attemptId is null)
         {
             attemptId = await auditContext.ResolveProviderAttemptAsync(transport, providerMessageId, cancellationToken);
-            if (attemptId is null) return null;
+            if (attemptId is null) return DeliveryRecordResult.Unmatched;
         }
 
-        var appended = await emailAuditService.RecordAsync(attemptId, transport, providerMessageId, notification, cancellationToken);
-        if (publisher is not null && appended == true)
+        var recorded = await emailAuditService.RecordAsync(attemptId, transport, providerMessageId, notification, cancellationToken);
+        if (publisher is not null && recorded == DeliveryRecordResult.Recorded)
             await publisher.PublishAsync(new(attemptId!.Value, notification.Kind.ToString(),
-                notification.RecipientRole, notification.RecipientIndex, notification.EventId), CancellationToken.None);
-        return appended;
+                notification.RecipientAddress.ToLowerInvariant(), notification.EventId), CancellationToken.None);
+        return recorded;
     }
 }

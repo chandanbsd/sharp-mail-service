@@ -6,7 +6,11 @@ public interface IEmailAuditService
 {
     Task<EmailAuditResult?> GetAsync(Guid id, CancellationToken token);
 
-    Task<bool?> RecordAsync(
+    /// <summary>
+    /// Records a provider report about one recipient. Identify the attempt by its ID, or by transport and provider
+    /// message ID. A Delivered report also resolves a Pending or Unknown attempt as Accepted.
+    /// </summary>
+    Task<DeliveryRecordResult> RecordAsync(
         Guid? attemptId,
         string? transport,
         string? providerMessageId,
