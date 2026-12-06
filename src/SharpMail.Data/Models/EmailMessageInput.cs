@@ -36,6 +36,9 @@ public sealed partial record EmailMessageInput(
         Attachments = Attachments.IsDefault ? [] : [.. Attachments.Select(a => a with { Length = a.Content?.LongLength ?? a.Length })]
     };
 
+    /// <summary>True when the message holds secrets: redacted content, or an attachment marked sensitive.</summary>
+    public bool HasSensitiveContent => Content.Redacted is not null || Attachments.Any(a => a.IsSensitive);
+
     /// <summary>The size counted against <see cref="MessageLimits.MaxMessageBytes"/>.</summary>
     public long SizeInBytes() =>
         Encoding.UTF8.GetByteCount(Content.Subject) + (Content.HtmlBody is null ? 0 : Encoding.UTF8.GetByteCount(Content.HtmlBody))
@@ -63,10 +66,20 @@ public sealed partial record EmailMessageInput(
                 throw new ArgumentException("Invalid mailbox.");
         }
 
+        ValidateRedactedContent();
         ValidateHeaders();
         ValidateAttachments();
         if (SizeInBytes() > limits.MaxMessageBytes)
             throw new ArgumentException($"A message may not exceed {limits.MaxMessageBytes} bytes in total.");
+    }
+
+    private void ValidateRedactedContent()
+    {
+        if (Content.Redacted is not { } redacted) return;
+        if (string.IsNullOrWhiteSpace(redacted.Subject) || redacted.Subject.IndexOfAny(['\r', '\n']) >= 0)
+            throw new ArgumentException("The redacted copy needs a single-line subject.");
+        if ((redacted.HtmlBody is null) != (Content.HtmlBody is null) || (redacted.TextBody is null) != (Content.TextBody is null))
+            throw new ArgumentException("The redacted copy must have the same bodies as the content to send.");
     }
 
     private void ValidateHeaders()

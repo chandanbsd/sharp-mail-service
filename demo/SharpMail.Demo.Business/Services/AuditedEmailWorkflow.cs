@@ -15,8 +15,12 @@ public sealed class AuditedEmailWorkflow(
     public Task<TemplateRenderResult> RenderPreviewAsync(
         string templateKey,
         IReadOnlyDictionary<string, string> model,
+        IReadOnlyCollection<string>? sensitiveKeys,
         CancellationToken cancellationToken) =>
-        templateRenderer.RenderAsync(templateKey, model, cancellationToken);
+        // Secrets such as reset links and one-time codes are marked so the stored copy shows a placeholder.
+        templateRenderer.RenderAsync(templateKey, model.ToDictionary(
+            entry => entry.Key,
+            entry => sensitiveKeys?.Contains(entry.Key) == true ? (object?)Sensitive.Value(entry.Value) : entry.Value), cancellationToken);
 
     // Allocate once per intended send. The order number can correlate several independent attempts.
     public Guid AllocateAttemptId() => emailSubmissionService.NewAttemptId();

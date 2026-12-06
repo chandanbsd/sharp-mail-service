@@ -35,7 +35,7 @@ internal sealed class EmailSubmissionService(
         if (string.IsNullOrWhiteSpace(sender.Transport) || sender.Transport.Length > AuditLimits.MaxTransportLength)
             throw new InvalidOperationException($"A sender transport name must be 1 to {AuditLimits.MaxTransportLength} characters.");
 
-        var fingerprint = MessageFingerprint.Compute(message);
+        var fingerprint = MessageFingerprint.Compute(message, options.Value.FingerprintKey);
         EmailMessageInput outgoing;
         try
         {
@@ -48,7 +48,7 @@ internal sealed class EmailSubmissionService(
             return Reuse(previous, fingerprint);
         }
 
-        var attempt = new EmailAttempt(attemptId, correlationId, sender.Transport, outgoing, clock.GetUtcNow())
+        var attempt = new EmailAttempt(attemptId, correlationId, sender.Transport, MessageRedaction.ForAudit(outgoing), clock.GetUtcNow())
         {
             MessageFingerprint = fingerprint
         };
@@ -59,7 +59,7 @@ internal sealed class EmailSubmissionService(
             return Reuse(existing, fingerprint);
         }
 
-        var completed = await SendAsync(attempt, outgoing, cancellationToken);
+        var completed = await SendAsync(attempt, MessageRedaction.ForSending(outgoing), cancellationToken);
         try
         {
             if (await dataContext.CompleteAsync(completed, CancellationToken.None))
