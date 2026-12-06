@@ -1,7 +1,7 @@
 using SharpMail.Core.Models;
 using SharpMail.Core.Services.Interfaces;
-using SharpMail.Data.Models;
 using SharpMail.Data.Interfaces;
+using SharpMail.Data.Models;
 
 namespace SharpMail.Demo.Business.Services;
 
