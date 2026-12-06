@@ -11,6 +11,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+          dotnet-version: 10.0.x
       - run: dotnet build SharpMail.slnx --configuration Release
       - run: dotnet publish tests/SharpMail.Rendering.Verification --configuration Release --output "${{ runner.temp }}/rendering"
       - name: Verify published templates without Razor source files

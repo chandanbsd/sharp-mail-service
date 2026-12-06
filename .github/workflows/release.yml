@@ -1,0 +1,42 @@
+name: Release
+# Pushing a tag such as v0.1.0 tests, packs and publishes every package to nuget.org.
+# Add a NUGET_API_KEY repository secret first. Nothing is published without it.
+on:
+  push:
+    tags: ['v*']
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - name: Check the tag matches the package version
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/Directory.Build.props)
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package version $version in src/Directory.Build.props"
+            exit 1
+          fi
+      - name: Check the NuGet key is configured
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo 'Add a NUGET_API_KEY repository secret before releasing.'
+            exit 1
+          fi
+      - run: dotnet pack SharpMail.slnx --configuration Release --output artifacts
+      - name: Publish to nuget.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: artifacts/*

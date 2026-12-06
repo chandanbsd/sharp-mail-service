@@ -13,10 +13,12 @@ namespace SharpMail.Store.AzureSqlServer.Migrations;
 [DbContext(typeof(EmailAuditContext))]
 partial class EmailAuditContextModelSnapshot : ModelSnapshot
 {
+#if NET11_0_OR_GREATER // EF Core 10 has no LastMigrationId, so the snapshot only records it where EF Core 11 reads it.
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
     public override string LastMigrationId => "20261206055051_ExactCorrelationCollation";
+#endif
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {

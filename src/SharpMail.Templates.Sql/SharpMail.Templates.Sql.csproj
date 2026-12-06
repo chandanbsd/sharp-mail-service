@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Reads SharpMail email templates from a SQL database.</Description>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SharpMail.Templates/SharpMail.Templates.csproj" />
-
     <None Update="Schema/SqlServer.sql" Pack="true" PackagePath="content/Schema" />
   </ItemGroup>
 </Project>

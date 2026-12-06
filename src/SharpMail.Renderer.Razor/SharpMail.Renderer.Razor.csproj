@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Compiled Razor email template renderer for SharpMail, with support for redacting secrets.</Description>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SharpMail.Templates/SharpMail.Templates.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
