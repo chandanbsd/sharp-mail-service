@@ -48,4 +48,21 @@ internal sealed class InMemoryAuditStore : IEmailAuditDataContext
 
     public Task<IReadOnlyList<RecipientDeliveryEvent>> ReadEventsAsync(Guid attemptId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<RecipientDeliveryEvent>>(events.Where(e => e.Key.Attempt == attemptId).Select(e => e.Value).ToArray());
+
+    public Task<IReadOnlyList<Guid>> SearchAsync(AttemptQuery query, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Guid>>(attempts.Values.Where(query.Matches)
+            .OrderByDescending(a => a.CreatedAtUtc).ThenBy(a => a.AttemptId).Take(query.Limit).Select(a => a.AttemptId).ToArray());
+
+    public Task<bool> DeleteAsync(Guid attemptId, CancellationToken cancellationToken)
+    {
+        foreach (var key in events.Keys.Where(k => k.Attempt == attemptId)) events.TryRemove(key, out _);
+        return Task.FromResult(attempts.TryRemove(attemptId, out _));
+    }
+
+    public Task<int> PurgeAsync(DateTimeOffset createdBefore, CancellationToken cancellationToken)
+    {
+        var old = attempts.Values.Where(a => a.CreatedAtUtc < createdBefore).Select(a => a.AttemptId).ToArray();
+        foreach (var id in old) DeleteAsync(id, cancellationToken);
+        return Task.FromResult(old.Length);
+    }
 }

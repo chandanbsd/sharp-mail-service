@@ -16,7 +16,7 @@ partial class EmailAuditContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206051245_CreateEmailAudit";
+    public override string LastMigrationId => "20261206055051_ExactCorrelationCollation";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -51,7 +51,8 @@ partial class EmailAuditContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("CorrelationId")
                     .HasMaxLength(256)
-                    .HasColumnType("nvarchar(256)");
+                    .HasColumnType("nvarchar(256)")
+                    .UseCollation("Latin1_General_100_BIN2");
 
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("datetimeoffset");

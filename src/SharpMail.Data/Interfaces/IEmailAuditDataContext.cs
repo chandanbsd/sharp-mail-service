@@ -25,4 +25,13 @@ public interface IEmailAuditDataContext
     Task<bool> TryAppendAsync(Guid attemptId, RecipientDeliveryEvent delivery, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<RecipientDeliveryEvent>> ReadEventsAsync(Guid attemptId, CancellationToken cancellationToken);
+
+    /// <summary>Returns the IDs of matching attempts, newest first, up to the query's limit. The query is already normalized.</summary>
+    Task<IReadOnlyList<Guid>> SearchAsync(AttemptQuery query, CancellationToken cancellationToken);
+
+    /// <summary>Removes an attempt with its events, attachments and provider index. Returns false when it does not exist.</summary>
+    Task<bool> DeleteAsync(Guid attemptId, CancellationToken cancellationToken);
+
+    /// <summary>Removes every attempt created before the cutoff, with everything stored for it. Returns how many were removed.</summary>
+    Task<int> PurgeAsync(DateTimeOffset createdBefore, CancellationToken cancellationToken);
 }
