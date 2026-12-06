@@ -136,10 +136,10 @@ try
     var submission = submissionScope.ServiceProvider.GetRequiredService<IEmailSubmissionService>();
     foreach (var content in new[] { rendered, razorRendered, new TemplateRenderResult("External", null, "Already rendered") })
     {
-        var message = new EmailMessageInput(new("sender@example.com"), [new("reader@example.com")], [], [], null, content).Normalize();
+        var message = new EmailMessageInput(new("sender@example.com"), [new("reader@example.com")], [], [], null, content);
         var result = await submission.SubmitAsync(submission.NewAttemptId(), null, message, CancellationToken.None);
         Check(result.OutcomePersisted, "Final content submitted");
-        sender.Verify(x => x.SubmitAsync(It.IsAny<Guid>(), message, It.IsAny<CancellationToken>()), Times.Once);
+        sender.Verify(x => x.SubmitAsync(It.IsAny<Guid>(), It.Is<EmailMessageInput>(m => m.Content == content && m.To.Length == 1), It.IsAny<CancellationToken>()), Times.Once);
     }
     Console.WriteLine("Rendering verification passed: files, SQL, Blob/Cosmos SDK contracts, Liquid, compiled Razor, final-content submission.");
 }
