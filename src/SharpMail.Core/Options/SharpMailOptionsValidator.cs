@@ -1,0 +1,45 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+
+namespace SharpMail.Core.Options;
+
+internal sealed class SharpMailOptionsValidator(
+    IConfiguration? configuration = null) : IValidateOptions<SharpMailOptions>
+{
+    public ValidateOptionsResult Validate(string? name, SharpMailOptions options)
+    {
+        var failures = new List<string>();
+        var whitelist = options.RecipientWhitelist;
+        if (whitelist.Mode is null || !Enum.IsDefined(whitelist.Mode.Value))
+            failures.Add("Set SharpMail:RecipientWhitelist:Mode to Off or Redirect.");
+        else if (whitelist.Mode == WhitelistMode.Redirect)
+        {
+            try
+            {
+                if (whitelist.ParseAddresses().Count == 0)
+                    failures.Add("SharpMail:RecipientWhitelist:Addresses must list at least one address when Mode is Redirect.");
+            }
+            catch (FormatException error)
+            {
+                failures.Add($"SharpMail:RecipientWhitelist:Addresses is invalid. {error.Message}");
+            }
+        }
+
+        if (configuration is not null)
+        {
+            CheckKeys(SharpMailOptions.SectionName, SharpMailOptions.KnownKeys, failures);
+            CheckKeys($"{SharpMailOptions.SectionName}:{nameof(SharpMailOptions.RecipientWhitelist)}", RecipientWhitelistOptions.KnownKeys, failures);
+        }
+
+        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+
+    private void CheckKeys(string path, string[] known, List<string> failures)
+    {
+        foreach (var child in configuration!.GetSection(path).GetChildren())
+        {
+            if (!known.Contains(child.Key, StringComparer.OrdinalIgnoreCase))
+                failures.Add($"Unknown setting {child.Path}. Known settings: {string.Join(", ", known)}.");
+        }
+    }
+}

@@ -49,6 +49,7 @@ IResourceBuilder<ContainerResource> AddDemoApi(string auditSink, int hostPort)
         .WithUrlForEndpoint("http", _ => new() { Url = "/openapi/v1.json", DisplayText = "OpenAPI document" })
         .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
         .WithEnvironment("EmailAudit__Sink", auditSink)
+        .WithEnvironment("SharpMail__RecipientWhitelist__Mode", "Off")
         .WithEnvironment("Mailpit__SmtpEndpoint", mailpit.GetEndpoint("smtp"))
         .WaitFor(mailpit);
     if (emailStateBus is not null) api.WithReference(emailStateBus);
