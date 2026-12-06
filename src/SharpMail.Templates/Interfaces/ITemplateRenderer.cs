@@ -1,6 +1,6 @@
 using SharpMail.Data.Models;
 
-namespace SharpMail.Core.Services.Interfaces;
+namespace SharpMail.Templates.Interfaces;
 
 public interface ITemplateRenderer
 {

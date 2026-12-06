@@ -22,6 +22,7 @@ using SharpMail.Rendering.Verification;
 using SharpMail.Templates;
 using SharpMail.Templates.AzureBlobStorage.Services;
 using SharpMail.Templates.AzureCosmosDb.Services;
+using SharpMail.Templates.Files.Extensions;
 using SharpMail.Templates.Files.Services;
 using SharpMail.Templates.Models;
 using SharpMail.Templates.Sql.Services;
@@ -106,7 +107,7 @@ try
     await Throws<CosmosException>(() => cosmosSource.GetAsync("orders/receipt"));
 
     var builder = WebApplication.CreateBuilder();
-    builder.Services.AddLiquidEmailTemplates(directory);
+    builder.Services.AddFileEmailTemplateSource(directory).AddLiquidEmailTemplates();
     builder.Services.AddRazorEmailTemplates(typeof(SharpMail.Rendering.Templates.TemplateAssembly).Assembly);
     await using var app = builder.Build();
     await using var scope = app.Services.CreateAsyncScope();

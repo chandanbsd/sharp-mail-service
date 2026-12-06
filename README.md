@@ -37,7 +37,7 @@ Once the three APIs are ready, run `dotnet run demo/Walkthrough.cs --` from anot
 
 ## Integrate in a host
 
-Reference the core library and one context package. Implement `IEmailSender` using your SDK, assign a transport name scoped to the provider account, then register it with `AddSharpMail<TSender>()`. The adapter receives the attempt ID and finalized message. Return an `EmailSendResult` and, if available, a provider message ID. The optional Liquid package provides `AddLiquidEmailTemplates(rootDirectory)`; any renderer that produces `TemplateRenderResult` can feed the same submission service.
+Reference the core library and one context package. Implement `IEmailSender` using your SDK, assign a transport name scoped to the provider account, then register it with `AddSharpMail<TSender>()`. The adapter receives the attempt ID and finalized message. Return an `EmailSendResult` and, if available, a provider message ID. The optional Liquid package provides `AddLiquidEmailTemplates()`, which reads from `AddFileEmailTemplateSource(rootDirectory)` or any `IEmailTemplateSource`; any renderer that produces `TemplateRenderResult` can feed the same submission service.
 
 | Store registration | Host provisioning |
 |---|---|

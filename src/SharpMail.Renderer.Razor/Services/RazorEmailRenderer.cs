@@ -7,9 +7,9 @@ using Microsoft.AspNetCore.Mvc.Razor;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
-using SharpMail.Core.Services.Interfaces;
 using SharpMail.Data.Models;
 using SharpMail.Templates;
+using SharpMail.Templates.Interfaces;
 
 namespace SharpMail.Renderer.Razor.Services;
 
