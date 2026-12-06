@@ -24,7 +24,16 @@ internal static class MessageFingerprint
             message.ReplyTo,
             message.Content.Subject,
             message.Content.HtmlBody,
-            message.Content.TextBody
+            message.Content.TextBody,
+            Attachments = message.Attachments.Select(a => new
+            {
+                a.FileName,
+                a.ContentType,
+                a.ContentId,
+                a.IsSensitive,
+                ContentHash = a.Content is null ? null : Convert.ToHexString(SHA256.HashData(a.Content))
+            }),
+            message.Headers
         });
         return $"{Version}:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))}";
     }

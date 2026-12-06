@@ -13,11 +13,45 @@ namespace SharpMail.Store.AzureCosmosDb.Stores;
 internal sealed class CosmosDbAuditStore(
     Container container) : IEmailAuditStore
 {
-    public Task<bool> TryCreateAsync(EmailAttempt attempt, CancellationToken token) =>
-        CreateAsync(attempt.AttemptId, new EmailSubmissionDocument(attempt), token);
+    // A Cosmos item holds at most 2 MB, so attachment bytes live in their own items beside the attempt.
+    private const int ChunkBytes = 512 * 1024;
 
-    public async Task<EmailAttempt?> FindAsync(Guid attemptId, CancellationToken token) =>
-        (await ReadAsync(attemptId, token))?.Attempt;
+    public async Task<bool> TryCreateAsync(EmailAttempt attempt, CancellationToken token)
+    {
+        if (!await CreateAsync(attempt.AttemptId, new EmailSubmissionDocument(WithoutContent(attempt)), token)) return false;
+        for (var index = 0; index < attempt.Message.Attachments.Length; index++)
+        {
+            if (attempt.Message.Attachments[index].Content is not { } content) continue;
+            for (var offset = 0; offset < content.Length; offset += ChunkBytes)
+            {
+                var chunk = new AttachmentChunkDocument(attempt.AttemptId, index, offset / ChunkBytes,
+                    Convert.ToBase64String(content, offset, Math.Min(ChunkBytes, content.Length - offset)));
+                await CreateAsync(attempt.AttemptId, chunk, token);
+            }
+        }
+
+        return true;
+    }
+
+    public async Task<EmailAttempt?> FindAsync(Guid attemptId, CancellationToken token)
+    {
+        if ((await ReadAsync(attemptId, token))?.Attempt is not { } attempt) return null;
+        if (attempt.Message.Attachments.All(a => a.Length == 0 || a.Content is not null)) return attempt;
+        var chunks = (await QueryAsync<AttachmentChunkDocument>(
+            new QueryDefinition("SELECT * FROM c WHERE c.kind = 'attachment'"),
+            new QueryRequestOptions { PartitionKey = Partition(attemptId) }, token))
+            .OrderBy(c => c.AttachmentIndex).ThenBy(c => c.Sequence).ToArray();
+        var attachments = attempt.Message.Attachments.Select((a, index) => a.Length == 0 || a.Content is not null ? a : a with
+        {
+            Content = chunks.Where(c => c.AttachmentIndex == index).SelectMany(c => Convert.FromBase64String(c.Data)).ToArray()
+        });
+        return attempt with { Message = attempt.Message with { Attachments = [.. attachments] } };
+    }
+
+    private static EmailAttempt WithoutContent(EmailAttempt attempt) => attempt with
+    {
+        Message = attempt.Message with { Attachments = [.. attempt.Message.Attachments.Select(a => a with { Content = null })] }
+    };
 
     public Task<bool> CompleteAsync(EmailAttempt completed, CancellationToken token) =>
         ReplaceAsync(completed, SubmissionStatus.Pending, token);
@@ -38,7 +72,7 @@ internal sealed class CosmosDbAuditStore(
     private async Task<bool> ReplaceAsync(EmailAttempt replacement, SubmissionStatus expected, CancellationToken token)
     {
         if (await ReadAsync(replacement.AttemptId, token) is not var (current, etag) || current.Status != expected) return false;
-        using var body = Serialize(new EmailSubmissionDocument(replacement));
+        using var body = Serialize(new EmailSubmissionDocument(WithoutContent(replacement)));
         using var response = await container.ReplaceItemStreamAsync(body, "attempt", Partition(replacement.AttemptId),
             new ItemRequestOptions { IfMatchEtag = etag }, token);
         if (response.StatusCode == HttpStatusCode.PreconditionFailed) return false;

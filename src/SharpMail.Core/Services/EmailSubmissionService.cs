@@ -28,7 +28,8 @@ internal sealed class EmailSubmissionService(
     {
         if (attemptId == Guid.Empty) throw new ArgumentException("An attempt ID is required.");
         ArgumentNullException.ThrowIfNull(message);
-        message.Validate();
+        message = message.Normalize();
+        message.Validate(options.Value.Limits);
         if (correlationId is { Length: > AuditLimits.MaxCorrelationIdLength })
             throw new ArgumentException($"A correlation ID may not exceed {AuditLimits.MaxCorrelationIdLength} characters.");
         if (string.IsNullOrWhiteSpace(sender.Transport) || sender.Transport.Length > AuditLimits.MaxTransportLength)

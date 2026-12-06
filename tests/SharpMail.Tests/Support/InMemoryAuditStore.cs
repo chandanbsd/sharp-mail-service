@@ -10,6 +10,8 @@ internal sealed class InMemoryAuditStore : IEmailAuditStore
     private readonly ConcurrentDictionary<Guid, EmailAttempt> attempts = new();
     private readonly ConcurrentDictionary<(Guid Attempt, string Key), RecipientDeliveryEvent> events = new();
 
+    public IReadOnlyCollection<EmailAttempt> Attempts => attempts.Values.ToArray();
+
     public bool FailCompletion { get; set; }
 
     public bool FailCreation { get; set; }
