@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
@@ -14,15 +15,11 @@ internal sealed class SharpMailOptionsValidator(
             failures.Add("Set SharpMail:RecipientWhitelist:Mode to Off or Redirect.");
         else if (whitelist.Mode == WhitelistMode.Redirect)
         {
-            try
-            {
-                if (whitelist.ParseAddresses().Count == 0)
-                    failures.Add("SharpMail:RecipientWhitelist:Addresses must list at least one address when Mode is Redirect.");
-            }
-            catch (FormatException error)
-            {
-                failures.Add($"SharpMail:RecipientWhitelist:Addresses is invalid. {error.Message}");
-            }
+            if (whitelist.Addresses.Length == 0)
+                failures.Add("SharpMail:RecipientWhitelist:Addresses must list at least one address when Mode is Redirect. " +
+                    "Use a JSON array, or one indexed key per address such as SharpMail__RecipientWhitelist__Addresses__0 in environment variables.");
+            foreach (var address in whitelist.Addresses.Where(a => !MailAddress.TryCreate(a, out var parsed) || parsed.Address != a))
+                failures.Add($"SharpMail:RecipientWhitelist:Addresses entry '{address}' is not a valid email address.");
         }
 
         if (options.MaxRecipients < 1) failures.Add("SharpMail:MaxRecipients must be at least 1.");

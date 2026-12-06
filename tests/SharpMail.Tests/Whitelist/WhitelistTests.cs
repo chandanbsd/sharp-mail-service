@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using SharpMail.Core.Options;
 using SharpMail.Data.Models;
 using SharpMail.Tests.Support;
@@ -9,7 +10,7 @@ public sealed class WhitelistTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static Harness Redirecting(string addresses) => new(options =>
+    private static Harness Redirecting(params string[] addresses) => new(options =>
     {
         options.RecipientWhitelist.Mode = WhitelistMode.Redirect;
         options.RecipientWhitelist.Addresses = addresses;
@@ -21,7 +22,7 @@ public sealed class WhitelistTests
         await using var harness = new Harness(options =>
         {
             options.RecipientWhitelist.Mode = WhitelistMode.Off;
-            options.RecipientWhitelist.Addresses = "qa@example.com";
+            options.RecipientWhitelist.Addresses = ["qa@example.com"];
         });
         await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message(), Token);
         var sent = Assert.Single(harness.Sender.Sent);
@@ -32,7 +33,7 @@ public sealed class WhitelistTests
     [Fact]
     public async Task Redirect_delivers_to_the_listed_addresses_only_with_the_original_recipients_shown()
     {
-        await using var harness = Redirecting("qa1@example.com; qa2@example.com, QA1@example.com");
+        await using var harness = Redirecting("qa1@example.com", "qa2@example.com", "QA1@example.com");
         await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message(), Token);
         var sent = Assert.Single(harness.Sender.Sent);
         Assert.Equal(["qa1@example.com", "qa2@example.com"], sent.To.Select(m => m.Address));
@@ -43,14 +44,28 @@ public sealed class WhitelistTests
     }
 
     [Fact]
-    public async Task An_environment_override_replaces_the_whole_address_list()
+    public async Task Addresses_bind_from_a_json_array_and_an_override_replaces_them_by_position()
     {
         var configuration = Harness.Json(
-            """{"SharpMail":{"RecipientWhitelist":{"Mode":"Redirect","Addresses":"qa1@example.com;qa2@example.com"}}}""",
-            """{"SharpMail":{"RecipientWhitelist":{"Addresses":"only@example.com"}}}""");
+            """{"SharpMail":{"RecipientWhitelist":{"Mode":"Redirect","Addresses":["qa1@example.com","qa2@example.com"]}}}""",
+            """{"SharpMail":{"RecipientWhitelist":{"Addresses":["other1@example.com","other2@example.com"]}}}""");
         await using var harness = new Harness(configure: _ => { }, configuration: configuration);
         await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message(), Token);
-        Assert.Equal(["only@example.com"], Assert.Single(harness.Sender.Sent).To.Select(m => m.Address));
+        Assert.Equal(["other1@example.com", "other2@example.com"], Assert.Single(harness.Sender.Sent).To.Select(m => m.Address));
+    }
+
+    [Fact]
+    public async Task Addresses_bind_from_indexed_environment_variable_keys()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["SharpMail:RecipientWhitelist:Mode"] = "Redirect",
+            ["SharpMail:RecipientWhitelist:Addresses:0"] = "qa1@example.com",
+            ["SharpMail:RecipientWhitelist:Addresses:1"] = "QA1@example.com"
+        }).Build();
+        await using var harness = new Harness(configure: _ => { }, configuration: configuration);
+        await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message(), Token);
+        Assert.Equal(["qa1@example.com"], Assert.Single(harness.Sender.Sent).To.Select(m => m.Address));
     }
 
     [Fact]
@@ -63,7 +78,7 @@ public sealed class WhitelistTests
             await using var harness = new Harness(options =>
             {
                 options.RecipientWhitelist.Mode = WhitelistMode.Redirect;
-                options.RecipientWhitelist.Addresses = "qa@example.com";
+                options.RecipientWhitelist.Addresses = ["qa@example.com"];
                 options.RecipientWhitelist.HeaderTemplateDirectory = directory.FullName;
             });
             await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message(), Token);

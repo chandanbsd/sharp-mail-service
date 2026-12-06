@@ -99,7 +99,7 @@ public sealed class SubmissionRedactionTests
         await using var harness = WithKey(options =>
         {
             options.RecipientWhitelist.Mode = WhitelistMode.Redirect;
-            options.RecipientWhitelist.Addresses = "qa@example.com";
+            options.RecipientWhitelist.Addresses = ["qa@example.com"];
         });
         var id = harness.Submission.NewAttemptId();
         await harness.Submission.SubmitAsync(id, null, Message(), Token);

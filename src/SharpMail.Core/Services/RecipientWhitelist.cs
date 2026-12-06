@@ -12,7 +12,7 @@ internal static class RecipientWhitelist
     {
         if (options.Mode != WhitelistMode.Redirect) return message;
 
-        var recipients = options.ParseAddresses().Select(address => new MailboxInput(address)).ToImmutableArray();
+        var recipients = options.Addresses.Distinct(StringComparer.OrdinalIgnoreCase).Select(address => new MailboxInput(address)).ToImmutableArray();
         var htmlHeader = message.Content.HtmlBody is null && message.Content.Redacted?.HtmlBody is null ? null :
             await WhitelistHeaderRenderer.RenderAsync("header.html.liquid", options.HeaderTemplateDirectory, message, HtmlEncoder.Default, cancellationToken);
         var textHeader = message.Content.TextBody is null && message.Content.Redacted?.TextBody is null ? null :

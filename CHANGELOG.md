@@ -7,7 +7,7 @@ All notable changes are listed here. The project follows [semantic versioning](h
 First public release.
 
 ### Submission and audit
-- A recipient whitelist with an explicit `Mode` of `Off` or `Redirect`. The host fails at startup when it is missing or misconfigured.
+- A recipient whitelist with an explicit `Mode` of `Off` or `Redirect`, and `Addresses` as an array. The host fails at startup when it is missing or misconfigured.
 - Outcomes are honest: `Failed` only when the provider rejected the message. An exception, timeout or cancellation records `Unknown`. The host settles Pending and Unknown attempts with `ResolveAsync` and a reason. SharpMail never resends.
 - Attachments, custom headers and nested Liquid data are supported. Attachments are stored in full, up to a 10 MB message limit that every store holds.
 - Delivery events are recorded by recipient address, including Complained, Suppressed and Opened.

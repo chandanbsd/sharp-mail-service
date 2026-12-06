@@ -62,7 +62,7 @@ SharpMail reads the `SharpMail` configuration section, or you can set options in
 ```json
 {
   "SharpMail": {
-    "RecipientWhitelist": { "Mode": "Redirect", "Addresses": "qa@example.com; team@example.com" },
+    "RecipientWhitelist": { "Mode": "Redirect", "Addresses": ["qa@example.com", "team@example.com"] },
     "MaxRecipients": 100,
     "MaxMessageBytes": 10485760,
     "FingerprintKey": "a secret of at least 16 characters, from your secret store"
@@ -71,6 +71,7 @@ SharpMail reads the `SharpMail` configuration section, or you can set options in
 ```
 
 - **`RecipientWhitelist:Mode` is required.** `Off` sends to the real recipients. `Redirect` sends every message only to `Addresses` and adds a header showing who it was meant for. Use `Redirect` in every non-production environment. There is no default, so a missing setting stops the host at startup instead of mailing real customers.
+- **`Addresses` is an array.** In environment variables write one key per address, such as `SharpMail__RecipientWhitelist__Addresses__0` and `SharpMail__RecipientWhitelist__Addresses__1`. Configuration sources merge arrays by position, so an override should set every index it means to replace, and a shorter override leaves the later entries of the base list in place.
 - **`MaxMessageBytes`** limits bodies, headers and attachments together. The default is 10 MB, and every store holds a message of that size.
 - **`FingerprintKey`** is required to send messages that contain redacted secrets (see below).
 
