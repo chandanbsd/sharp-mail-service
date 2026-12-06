@@ -1,8 +1,8 @@
 using Azure.Storage.Blobs;
 using Microsoft.Extensions.DependencyInjection;
-using SharpMail.Context.AzureBlobStorage.Extensions;
-using SharpMail.Context.AzureSqlServer.Extensions;
 using SharpMail.Renderer.Liquid.Services;
+using SharpMail.Store.AzureBlobStorage.Extensions;
+using SharpMail.Store.AzureSqlServer.Extensions;
 using SharpMail.Templates;
 using SharpMail.Templates.Models;
 using Xunit;

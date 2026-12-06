@@ -4,5 +4,5 @@ namespace SharpMail.Tests.Stores;
 
 public sealed class BlobStoreTests : AuditStoreContract
 {
-    protected override Task<IEmailAuditDataContext?> CreateStoreAsync() => StoreEnvironment.BlobAsync();
+    protected override Task<IEmailAuditStore?> CreateStoreAsync() => StoreEnvironment.BlobAsync();
 }

@@ -5,7 +5,7 @@ using SharpMail.Data.Models;
 
 namespace SharpMail.Tests.Support;
 
-internal sealed class InMemoryAuditStore : IEmailAuditDataContext
+internal sealed class InMemoryAuditStore : IEmailAuditStore
 {
     private readonly ConcurrentDictionary<Guid, EmailAttempt> attempts = new();
     private readonly ConcurrentDictionary<(Guid Attempt, string Key), RecipientDeliveryEvent> events = new();

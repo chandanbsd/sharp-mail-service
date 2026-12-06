@@ -14,7 +14,7 @@ public sealed class RegistrationTests
     public async Task A_bare_service_collection_with_no_logging_can_submit()
     {
         var services = new ServiceCollection().AddSharpMail<ScriptedSender>(options => options.RecipientWhitelist.Mode = WhitelistMode.Off);
-        services.AddSingleton<IEmailAuditDataContext>(new InMemoryAuditStore());
+        services.AddSingleton<IEmailAuditStore>(new InMemoryAuditStore());
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var submission = scope.ServiceProvider.GetRequiredService<IEmailSubmissionService>();

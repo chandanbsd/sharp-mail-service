@@ -11,9 +11,9 @@ public abstract class AuditStoreContract
 {
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    protected abstract Task<IEmailAuditDataContext?> CreateStoreAsync();
+    protected abstract Task<IEmailAuditStore?> CreateStoreAsync();
 
-    protected async Task<IEmailAuditDataContext> StoreAsync()
+    protected async Task<IEmailAuditStore> StoreAsync()
     {
         var store = await CreateStoreAsync();
         Assert.SkipWhen(store is null, "Set the store's SHARPMAIL_TEST_* variable to run this suite.");

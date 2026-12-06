@@ -7,7 +7,7 @@ using SharpMail.Data.Models;
 namespace SharpMail.Core.Services;
 
 internal sealed class EmailAuditService(
-    IEmailAuditDataContext dataContext,
+    IEmailAuditStore dataContext,
     TimeProvider clock) : IEmailAuditService
 {
     public async Task<EmailAuditResult?> GetAsync(Guid id, CancellationToken token)

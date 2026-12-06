@@ -9,7 +9,7 @@ public static class AuditStoreRegistrationExtensions
     public static void EnsureNoAuditStore(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.Any(d => d.ServiceType == typeof(IEmailAuditDataContext)))
+        if (services.Any(d => d.ServiceType == typeof(IEmailAuditStore)))
             throw new InvalidOperationException("An audit store is already registered. Register exactly one of the SQL Server, Blob Storage or Cosmos DB stores.");
     }
 }

@@ -13,7 +13,7 @@ using SharpMail.Data.Models;
 namespace SharpMail.Core.Services;
 
 internal sealed class EmailSubmissionService(
-    IEmailAuditDataContext dataContext,
+    IEmailAuditStore dataContext,
     IEmailSender sender,
     TimeProvider clock,
     IOptions<SharpMailOptions> options,

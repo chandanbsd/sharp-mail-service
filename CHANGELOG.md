@@ -28,5 +28,8 @@ First public release.
 - Razor works in worker hosts. Registering both renderers makes `ITemplateRenderer` ambiguous and fails with a clear message.
 - Template keys are lowercase letters, digits, hyphens and underscores.
 
+### Naming
+- Store packages are `SharpMail.Store.AzureSqlServer`, `SharpMail.Store.AzureBlobStorage` and `SharpMail.Store.AzureCosmosDb`, and the storage contract is `IEmailAuditStore`. "Context" was an EF Core term that did not fit Blob or Cosmos.
+
 ### Packaging
 - Targets .NET 10 and .NET 11. MIT licensed.

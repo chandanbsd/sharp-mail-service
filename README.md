@@ -10,9 +10,9 @@ It targets .NET 10 and .NET 11 and is MIT licensed. The [architecture guide](htt
 |---|---|
 | SharpMail.Core | Submission, lookup, delivery recording, the recipient whitelist and redaction. Every host needs it. |
 | SharpMail.Data | Message and audit records and the storage contract. Pulled in by the others. |
-| SharpMail.Context.AzureSqlServer | Store attempts in SQL Server or Azure SQL, with EF Core migrations. |
-| SharpMail.Context.AzureBlobStorage | Store attempts in Azure Blob Storage. |
-| SharpMail.Context.AzureCosmosDb | Store attempts in Azure Cosmos DB. |
+| SharpMail.Store.AzureSqlServer | Store attempts in SQL Server or Azure SQL, with EF Core migrations. |
+| SharpMail.Store.AzureBlobStorage | Store attempts in Azure Blob Storage. |
+| SharpMail.Store.AzureCosmosDb | Store attempts in Azure Cosmos DB. |
 | SharpMail.Templates | The template renderer interface, template keys and the source contract. |
 | SharpMail.Renderer.Liquid | Render Liquid templates. |
 | SharpMail.Renderer.Razor | Render compiled Razor views. |

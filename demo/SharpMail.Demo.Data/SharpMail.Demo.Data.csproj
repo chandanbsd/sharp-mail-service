@@ -2,8 +2,8 @@
   <ItemGroup>
     <PackageReference Include="MailKit" Version="5.0.0" />
     <ProjectReference Include="../../src/SharpMail.Core/SharpMail.Core.csproj" />
-    <ProjectReference Include="../../src/SharpMail.Context.AzureBlobStorage/SharpMail.Context.AzureBlobStorage.csproj" />
-    <ProjectReference Include="../../src/SharpMail.Context.AzureCosmosDb/SharpMail.Context.AzureCosmosDb.csproj" />
-    <ProjectReference Include="../../src/SharpMail.Context.AzureSqlServer/SharpMail.Context.AzureSqlServer.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Store.AzureBlobStorage/SharpMail.Store.AzureBlobStorage.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Store.AzureCosmosDb/SharpMail.Store.AzureCosmosDb.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Store.AzureSqlServer/SharpMail.Store.AzureSqlServer.csproj" />
   </ItemGroup>
 </Project>

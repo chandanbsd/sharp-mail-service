@@ -13,9 +13,9 @@
     <ProjectReference Include="../../src/SharpMail.Renderer.Razor/SharpMail.Renderer.Razor.csproj" />
     <ProjectReference Include="../SharpMail.Rendering.Templates/SharpMail.Rendering.Templates.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="../../src/SharpMail.Context.AzureSqlServer/SharpMail.Context.AzureSqlServer.csproj" />
-    <ProjectReference Include="../../src/SharpMail.Context.AzureBlobStorage/SharpMail.Context.AzureBlobStorage.csproj" />
-    <ProjectReference Include="../../src/SharpMail.Context.AzureCosmosDb/SharpMail.Context.AzureCosmosDb.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Store.AzureSqlServer/SharpMail.Store.AzureSqlServer.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Store.AzureBlobStorage/SharpMail.Store.AzureBlobStorage.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Store.AzureCosmosDb/SharpMail.Store.AzureCosmosDb.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />

@@ -2,7 +2,7 @@ namespace SharpMail.Data.Interfaces;
 
 public static class EmailAuditLookupExtensions
 {
-    public static async Task<Guid?> ResolveProviderAttemptAsync(this IEmailAuditDataContext context,
+    public static async Task<Guid?> ResolveProviderAttemptAsync(this IEmailAuditStore context,
         string? transport, string? providerMessageId, CancellationToken token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(transport);
