@@ -1,4 +1,4 @@
-namespace SharpMail.Core.Services.Interfaces;
+namespace SharpMail.Templates.Interfaces;
 
 public static class TemplateRendererExtensions
 {

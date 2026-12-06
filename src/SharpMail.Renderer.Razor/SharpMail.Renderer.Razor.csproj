@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <ProjectReference Include="../SharpMail.Core/SharpMail.Core.csproj" />
     <ProjectReference Include="../SharpMail.Templates/SharpMail.Templates.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
