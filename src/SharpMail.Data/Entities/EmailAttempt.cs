@@ -13,9 +13,17 @@ public sealed record EmailAttempt(
     DateTimeOffset? AcceptedBySdkAtUtc = null,
     string? ProviderMessageId = null,
     string? FailureCode = null,
-    int SchemaVersion = 1)
+    int SchemaVersion = EmailAttempt.CurrentSchemaVersion)
 {
-    public string? OriginalMessageHash { get; init; }
+    /// <summary>The stored format this version writes and reads. A newer record is refused rather than misread.</summary>
+    public const int CurrentSchemaVersion = 2;
+
+    /// <summary>A versioned fingerprint of the message the caller submitted, used to recognise an unchanged retry.</summary>
+    public string? MessageFingerprint { get; init; }
+
+    public DateTimeOffset? ResolvedAtUtc { get; init; }
+
+    public string? ResolutionReason { get; init; }
 
     public EmailAttemptResult ToResult() => new(
         AttemptId,
@@ -28,5 +36,7 @@ public sealed record EmailAttempt(
         AcceptedBySdkAtUtc,
         ProviderMessageId,
         FailureCode,
-        SchemaVersion);
+        SchemaVersion,
+        ResolvedAtUtc,
+        ResolutionReason);
 }

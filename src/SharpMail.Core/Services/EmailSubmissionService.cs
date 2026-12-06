@@ -1,5 +1,4 @@
-using System.Security.Cryptography;
-using System.Text;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SharpMail.Core.Exceptions;
 using SharpMail.Core.Models;
@@ -16,7 +15,8 @@ internal sealed class EmailSubmissionService(
     IEmailAuditStore dataContext,
     IEmailSender sender,
     TimeProvider clock,
-    IOptions<SharpMailOptions> options) : IEmailSubmissionService
+    IOptions<SharpMailOptions> options,
+    ILogger<EmailSubmissionService> logger) : IEmailSubmissionService
 {
     public Guid NewAttemptId() => Guid.CreateVersion7();
 
@@ -26,6 +26,12 @@ internal sealed class EmailSubmissionService(
         if (attemptId == Guid.Empty) throw new ArgumentException("An attempt ID is required.");
         ArgumentNullException.ThrowIfNull(message);
         message.Validate();
+        if (correlationId is { Length: > AuditLimits.MaxCorrelationIdLength })
+            throw new ArgumentException($"A correlation ID may not exceed {AuditLimits.MaxCorrelationIdLength} characters.");
+        if (string.IsNullOrWhiteSpace(sender.Transport) || sender.Transport.Length > AuditLimits.MaxTransportLength)
+            throw new InvalidOperationException($"A sender transport name must be 1 to {AuditLimits.MaxTransportLength} characters.");
+
+        var fingerprint = MessageFingerprint.Compute(message);
         EmailMessageInput outgoing;
         try
         {
@@ -35,59 +41,75 @@ internal sealed class EmailSubmissionService(
         {
             var previous = await dataContext.FindAsync(attemptId, cancellationToken);
             if (previous is null) throw;
-            return Reuse(previous, message);
+            return Reuse(previous, fingerprint);
         }
 
         var attempt = new EmailAttempt(attemptId, correlationId, sender.Transport, outgoing, clock.GetUtcNow())
         {
-            OriginalMessageHash = ReferenceEquals(outgoing, message) ? null : HashMessage(message)
+            MessageFingerprint = fingerprint
         };
         if (!await dataContext.TryCreateAsync(attempt, cancellationToken))
         {
             var existing = await dataContext.FindAsync(attemptId, cancellationToken)
                 ?? throw new InvalidOperationException("The existing audit record could not be read.");
-            return Reuse(existing, message);
+            return Reuse(existing, fingerprint);
         }
 
-        EmailSendResult outcome;
+        var completed = await SendAsync(attempt, outgoing, cancellationToken);
         try
         {
-            outcome = await sender.SubmitAsync(attemptId, outgoing, cancellationToken);
+            if (await dataContext.CompleteAsync(completed, CancellationToken.None))
+                return new(completed.ToResult(), Reused: false, OutcomePersisted: true);
+            logger.LogWarning("Attempt {AttemptId} was no longer Pending, so its outcome {Status} was not recorded", attemptId, completed.Status);
         }
         catch (Exception error)
         {
+            logger.LogError(error, "Could not record the outcome {Status} of attempt {AttemptId}", completed.Status, attemptId);
+        }
+
+        return new(completed.ToResult(), Reused: false, OutcomePersisted: false);
+    }
+
+    private async Task<EmailAttempt> SendAsync(EmailAttempt attempt, EmailMessageInput outgoing, CancellationToken cancellationToken)
+    {
+        SubmissionStatus status;
+        EmailSendResult outcome;
+        try
+        {
+            outcome = await sender.SubmitAsync(attempt.AttemptId, outgoing, cancellationToken);
+            status = outcome.Accepted ? SubmissionStatus.Accepted : SubmissionStatus.Failed;
+        }
+        catch (Exception error)
+        {
+            // An exception, timeout or cancellation does not prove the message was not sent.
+            logger.LogError(error, "Sender {Transport} did not report an outcome for attempt {AttemptId}", attempt.Transport, attempt.AttemptId);
             outcome = new(false, FailureCode: error.GetType().Name);
+            status = SubmissionStatus.Unknown;
+        }
+
+        var providerId = outcome.ProviderMessageId;
+        if (providerId is { Length: > AuditLimits.MaxProviderMessageIdLength })
+        {
+            logger.LogWarning("Attempt {AttemptId} has a provider message ID over {Limit} characters; it is not stored", attempt.AttemptId, AuditLimits.MaxProviderMessageIdLength);
+            providerId = null;
         }
 
         var completedAt = clock.GetUtcNow();
-        var completed = attempt with
+        return attempt with
         {
-            Status = outcome.Accepted ? SubmissionStatus.Accepted : SubmissionStatus.Failed,
+            Status = status,
             CompletedAtUtc = completedAt,
-            AcceptedBySdkAtUtc = outcome.Accepted ? completedAt : null,
-            ProviderMessageId = outcome.ProviderMessageId,
+            AcceptedBySdkAtUtc = status == SubmissionStatus.Accepted ? completedAt : null,
+            ProviderMessageId = providerId,
             FailureCode = outcome.FailureCode
         };
-        try
-        {
-            await dataContext.CompleteAsync(completed, CancellationToken.None);
-            return new(completed.ToResult(), Reused: false, OutcomePersisted: true);
-        }
-        catch (Exception)
-        {
-            return new(completed.ToResult(), Reused: false, OutcomePersisted: false);
-        }
     }
 
-    private static EmailSubmissionResult Reuse(EmailAttempt existing, EmailMessageInput input)
+    private static EmailSubmissionResult Reuse(EmailAttempt existing, string fingerprint)
     {
-        var matches = existing.OriginalMessageHash is { } hash
-            ? hash == HashMessage(input)
-            : AuditJson.Write(existing.Message) == AuditJson.Write(input);
-        if (!matches) throw new AttemptConflictException(existing.AttemptId);
+        if (existing.SchemaVersion > EmailAttempt.CurrentSchemaVersion)
+            throw new NotSupportedException($"Attempt {existing.AttemptId} was written by a newer SharpMail (schema {existing.SchemaVersion}).");
+        if (existing.MessageFingerprint != fingerprint) throw new AttemptConflictException(existing.AttemptId);
         return new(existing.ToResult(), Reused: true, OutcomePersisted: true);
     }
-
-    private static string HashMessage(EmailMessageInput message) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AuditJson.Write(message))));
 }

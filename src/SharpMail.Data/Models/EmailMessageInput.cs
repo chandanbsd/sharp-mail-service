@@ -11,6 +11,10 @@ public sealed record EmailMessageInput(
     MailboxInput? ReplyTo,
     TemplateRenderResult Content)
 {
+    /// <summary>The distinct recipient addresses across To, Cc and Bcc, lower-cased.</summary>
+    public IEnumerable<string> RecipientAddresses() =>
+        To.Concat(Cc).Concat(Bcc).Select(m => m.Address.ToLowerInvariant()).Distinct();
+
     public void Validate()
     {
         ArgumentNullException.ThrowIfNull(Sender);

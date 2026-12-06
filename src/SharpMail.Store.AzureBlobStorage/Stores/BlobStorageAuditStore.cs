@@ -6,6 +6,7 @@ using Azure.Storage.Blobs.Models;
 using SharpMail.Data;
 using SharpMail.Data.Entities;
 using SharpMail.Data.Interfaces;
+using SharpMail.Data.Models;
 
 namespace SharpMail.Store.AzureBlobStorage.Stores;
 
@@ -21,15 +22,45 @@ internal sealed class BlobStorageAuditStore(
     public async Task<EmailAttempt?> FindAsync(Guid attemptId, CancellationToken token) =>
         await ReadAsync<EmailAttempt>(Outcome(attemptId), token) ?? await ReadAsync<EmailAttempt>(Snapshot(attemptId), token);
 
-    public async Task CompleteAsync(EmailAttempt completed, CancellationToken token)
+    public async Task<bool> CompleteAsync(EmailAttempt completed, CancellationToken token)
     {
+        // The outcome is written first and exactly once, so a second completion cannot leave a stale provider index.
+        if (!await CreateAsync(Outcome(completed.AttemptId), completed, token)) return false;
         if (completed.ProviderMessageId is { } messageId)
         {
             var index = container.GetBlobClient($"{ProviderPrefix(completed.Transport, messageId)}{completed.AttemptId:D}");
             await CreateAsync(index, completed.AttemptId, token);
         }
-        if (!await CreateAsync(Outcome(completed.AttemptId), completed, token))
-            throw new InvalidOperationException("Attempt already completed.");
+
+        return true;
+    }
+
+    public async Task<bool> TryResolveAsync(EmailAttempt resolved, SubmissionStatus expected, CancellationToken token)
+    {
+        var outcome = Outcome(resolved.AttemptId);
+        BlobDownloadResult current;
+        try
+        {
+            current = (await outcome.DownloadContentAsync(token)).Value;
+        }
+        catch (RequestFailedException e) when (e.ErrorCode == "BlobNotFound")
+        {
+            // Nothing has completed the attempt yet. Only a Pending attempt that exists can be resolved from here.
+            if (expected != SubmissionStatus.Pending || await ReadAsync<EmailAttempt>(Snapshot(resolved.AttemptId), token) is null) return false;
+            return await CreateAsync(outcome, resolved, token);
+        }
+
+        if (AuditJson.Read<EmailAttempt>(current.Content.ToString()).Status != expected) return false;
+        try
+        {
+            await outcome.UploadAsync(BinaryData.FromString(AuditJson.Write(resolved)),
+                new BlobUploadOptions { Conditions = new BlobRequestConditions { IfMatch = current.Details.ETag } }, token);
+            return true;
+        }
+        catch (RequestFailedException e) when (e.Status == 412)
+        {
+            return false;
+        }
     }
 
     private static string ProviderPrefix(string transport, string messageId) =>

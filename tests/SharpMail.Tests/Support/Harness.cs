@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SharpMail.Core.Extensions;
 using SharpMail.Core.Options;
 using SharpMail.Core.Services.Interfaces;
@@ -16,6 +17,7 @@ internal sealed class Harness : IAsyncDisposable
     {
         var services = new ServiceCollection();
         if (configuration is not null) services.AddSingleton(configuration);
+        services.AddLogging(logging => logging.AddProvider(Logs));
         services.AddSharpMail<ScriptedSender>(configure ?? (options => options.RecipientWhitelist.Mode = WhitelistMode.Off));
         services.AddSingleton(Sender).AddSingleton<IEmailSender>(Sender).AddSingleton<IEmailAuditStore>(Store);
         provider = services.BuildServiceProvider();
@@ -23,6 +25,8 @@ internal sealed class Harness : IAsyncDisposable
     }
 
     public ScriptedSender Sender { get; } = new();
+
+    public CapturingLoggerProvider Logs { get; } = new();
 
     public InMemoryAuditStore Store { get; } = new();
 

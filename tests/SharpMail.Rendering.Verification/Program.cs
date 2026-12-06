@@ -124,7 +124,7 @@ try
     // Submission requires neither renderer nor source registration.
     var audit = new Mock<IEmailAuditStore>();
     audit.Setup(x => x.TryCreateAsync(It.IsAny<EmailAttempt>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-    audit.Setup(x => x.CompleteAsync(It.IsAny<EmailAttempt>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+    audit.Setup(x => x.CompleteAsync(It.IsAny<EmailAttempt>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
     var sender = new Mock<IEmailSender>();
     sender.SetupGet(x => x.Transport).Returns("verification");
     sender.Setup(x => x.SubmitAsync(It.IsAny<Guid>(), It.IsAny<EmailMessageInput>(), It.IsAny<CancellationToken>()))

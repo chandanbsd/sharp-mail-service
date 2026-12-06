@@ -1,4 +1,6 @@
 using SharpMail.Core.Services.Interfaces;
+using SharpMail.Data;
+using SharpMail.Data.Entities;
 using SharpMail.Data.Interfaces;
 using SharpMail.Data.Models;
 
@@ -42,5 +44,23 @@ internal sealed class EmailAuditService(
             throw new ArgumentException("Recipient index is outside the stored list.");
         var normalized = notification with { OccurredAtUtc = notification.OccurredAtUtc.ToUniversalTime() };
         return await dataContext.TryAppendAsync(attemptId.Value, new(normalized, clock.GetUtcNow()), token);
+    }
+
+    public async Task<AttemptResolutionResult> ResolveAsync(Guid attemptId, SubmissionStatus status, string reason, CancellationToken token)
+    {
+        if (status is not (SubmissionStatus.Accepted or SubmissionStatus.Failed))
+            throw new ArgumentException("An attempt can only be resolved as Accepted or Failed.", nameof(status));
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (reason.Length > AuditLimits.MaxReasonLength)
+            throw new ArgumentException($"A reason may not exceed {AuditLimits.MaxReasonLength} characters.", nameof(reason));
+
+        var attempt = await dataContext.FindAsync(attemptId, token);
+        if (attempt is null) return AttemptResolutionResult.NotFound;
+        if (attempt.Status is not (SubmissionStatus.Pending or SubmissionStatus.Unknown)) return AttemptResolutionResult.NotResolvable;
+
+        var resolved = attempt with { Status = status } with { ResolvedAtUtc = clock.GetUtcNow(), ResolutionReason = reason };
+        return await dataContext.TryResolveAsync(resolved, attempt.Status, token)
+            ? AttemptResolutionResult.Resolved
+            : AttemptResolutionResult.NotResolvable;
     }
 }

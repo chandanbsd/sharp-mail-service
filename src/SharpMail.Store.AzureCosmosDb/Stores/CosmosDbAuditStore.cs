@@ -5,6 +5,7 @@ using Microsoft.Azure.Cosmos;
 using SharpMail.Data;
 using SharpMail.Data.Entities;
 using SharpMail.Data.Interfaces;
+using SharpMail.Data.Models;
 using SharpMail.Store.AzureCosmosDb.Entities;
 
 namespace SharpMail.Store.AzureCosmosDb.Stores;
@@ -15,20 +16,34 @@ internal sealed class CosmosDbAuditStore(
     public Task<bool> TryCreateAsync(EmailAttempt attempt, CancellationToken token) =>
         CreateAsync(attempt.AttemptId, new EmailSubmissionDocument(attempt), token);
 
-    public async Task<EmailAttempt?> FindAsync(Guid attemptId, CancellationToken token)
+    public async Task<EmailAttempt?> FindAsync(Guid attemptId, CancellationToken token) =>
+        (await ReadAsync(attemptId, token))?.Attempt;
+
+    public Task<bool> CompleteAsync(EmailAttempt completed, CancellationToken token) =>
+        ReplaceAsync(completed, SubmissionStatus.Pending, token);
+
+    public Task<bool> TryResolveAsync(EmailAttempt resolved, SubmissionStatus expected, CancellationToken token) =>
+        ReplaceAsync(resolved, expected, token);
+
+    private async Task<(EmailAttempt Attempt, string? ETag)?> ReadAsync(Guid attemptId, CancellationToken token)
     {
         using var response = await container.ReadItemStreamAsync("attempt", Partition(attemptId), cancellationToken: token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         using var document = await JsonDocument.ParseAsync(response.Content, cancellationToken: token);
-        return document.RootElement.GetProperty("attempt").Deserialize<EmailAttempt>(AuditJson.Options);
+        var attempt = document.RootElement.GetProperty("attempt").Deserialize<EmailAttempt>(AuditJson.Options)!;
+        return (attempt, response.Headers.ETag);
     }
 
-    public async Task CompleteAsync(EmailAttempt completed, CancellationToken token)
+    private async Task<bool> ReplaceAsync(EmailAttempt replacement, SubmissionStatus expected, CancellationToken token)
     {
-        using var body = Serialize(new EmailSubmissionDocument(completed));
-        using var response = await container.ReplaceItemStreamAsync(body, "attempt", Partition(completed.AttemptId), cancellationToken: token);
+        if (await ReadAsync(replacement.AttemptId, token) is not var (current, etag) || current.Status != expected) return false;
+        using var body = Serialize(new EmailSubmissionDocument(replacement));
+        using var response = await container.ReplaceItemStreamAsync(body, "attempt", Partition(replacement.AttemptId),
+            new ItemRequestOptions { IfMatchEtag = etag }, token);
+        if (response.StatusCode == HttpStatusCode.PreconditionFailed) return false;
         response.EnsureSuccessStatusCode();
+        return true;
     }
 
     public async Task<IReadOnlyList<Guid>> FindByProviderIdAsync(string transport, string messageId, CancellationToken token)
