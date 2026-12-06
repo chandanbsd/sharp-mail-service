@@ -1,10 +1,10 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using SharpMail.Context.AzureSqlServer.DataContexts;
 using SharpMail.Data.Interfaces;
+using SharpMail.Store.AzureSqlServer.Stores;
 
-namespace SharpMail.Context.AzureSqlServer.Extensions;
+namespace SharpMail.Store.AzureSqlServer.Extensions;
 
 public static class SqlAuditServiceCollectionExtensions
 {
@@ -12,6 +12,6 @@ public static class SqlAuditServiceCollectionExtensions
     {
         var independent = new SqlConnectionStringBuilder(connectionString) { Enlist = false };
         return services.AddDbContextFactory<EmailAuditContext>(o => o.UseSqlServer(independent.ConnectionString))
-            .AddSingleton<IEmailAuditDataContext, AzureSqlServerDataContext>();
+            .AddSingleton<IEmailAuditStore, SqlServerAuditStore>();
     }
 }

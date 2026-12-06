@@ -1,6 +1,6 @@
 using SharpMail.Data.Entities;
 
-namespace SharpMail.Context.AzureCosmosDb.Entities;
+namespace SharpMail.Store.AzureCosmosDb.Entities;
 
 internal sealed record EmailSubmissionDocument(
     EmailAttempt Attempt)

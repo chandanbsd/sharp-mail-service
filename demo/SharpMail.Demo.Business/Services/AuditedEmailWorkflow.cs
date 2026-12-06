@@ -9,7 +9,7 @@ public sealed class AuditedEmailWorkflow(
     ITemplateRenderer templateRenderer,
     IEmailSubmissionService emailSubmissionService,
     IEmailAuditService emailAuditService,
-    IEmailAuditDataContext auditContext,
+    IEmailAuditStore auditStore,
     IEmailStatePublisher? publisher = null)
 {
     public Task<TemplateRenderResult> RenderPreviewAsync(
@@ -49,7 +49,7 @@ public sealed class AuditedEmailWorkflow(
         // A stable provider event ID and the original recipient position make redelivery idempotent.
         if (publisher is not null && attemptId is null)
         {
-            attemptId = await auditContext.ResolveProviderAttemptAsync(transport, providerMessageId, cancellationToken);
+            attemptId = await auditStore.ResolveProviderAttemptAsync(transport, providerMessageId, cancellationToken);
             if (attemptId is null) return null;
         }
 

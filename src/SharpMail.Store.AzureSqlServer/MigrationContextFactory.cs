@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
-namespace SharpMail.Context.AzureSqlServer;
+namespace SharpMail.Store.AzureSqlServer;
 
 internal sealed class MigrationContextFactory : IDesignTimeDbContextFactory<EmailAuditContext>
 {

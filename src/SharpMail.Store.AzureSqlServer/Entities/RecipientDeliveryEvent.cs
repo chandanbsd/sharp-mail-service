@@ -1,4 +1,4 @@
-namespace SharpMail.Context.AzureSqlServer.Entities;
+namespace SharpMail.Store.AzureSqlServer.Entities;
 
 internal sealed class RecipientDeliveryEvent
 {

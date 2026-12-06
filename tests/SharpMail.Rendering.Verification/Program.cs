@@ -122,7 +122,7 @@ try
     await Throws<OperationCanceledException>(() => razor.RenderAsync("receipt", model, new CancellationToken(true)));
 
     // Submission requires neither renderer nor source registration.
-    var audit = new Mock<IEmailAuditDataContext>();
+    var audit = new Mock<IEmailAuditStore>();
     audit.Setup(x => x.TryCreateAsync(It.IsAny<EmailAttempt>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
     audit.Setup(x => x.CompleteAsync(It.IsAny<EmailAttempt>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
     var sender = new Mock<IEmailSender>();

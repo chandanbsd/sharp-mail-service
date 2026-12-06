@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
-using SharpMail.Context.AzureSqlServer.Entities;
+using SharpMail.Store.AzureSqlServer.Entities;
 
-namespace SharpMail.Context.AzureSqlServer;
+namespace SharpMail.Store.AzureSqlServer;
 
 public sealed class EmailAuditContext(
     DbContextOptions<EmailAuditContext> options) : DbContext(options)

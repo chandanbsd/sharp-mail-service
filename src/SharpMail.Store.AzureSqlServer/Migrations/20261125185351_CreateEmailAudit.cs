@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace SharpMail.Context.AzureSqlServer.Migrations;
+namespace SharpMail.Store.AzureSqlServer.Migrations;
 
 /// <inheritdoc />
 public partial class _20261125185351_CreateEmailAudit : Migration

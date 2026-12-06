@@ -1,12 +1,12 @@
 using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.DependencyInjection;
-using SharpMail.Context.AzureCosmosDb.DataContexts;
 using SharpMail.Data.Interfaces;
+using SharpMail.Store.AzureCosmosDb.Stores;
 
-namespace SharpMail.Context.AzureCosmosDb.Extensions;
+namespace SharpMail.Store.AzureCosmosDb.Extensions;
 
 public static class CosmosAuditServiceCollectionExtensions
 {
     public static IServiceCollection AddCosmosEmailAudit(this IServiceCollection services, Container container) =>
-        services.AddSingleton<IEmailAuditDataContext>(new AzureCosmosDbDataContext(container));
+        services.AddSingleton<IEmailAuditStore>(new CosmosDbAuditStore(container));
 }

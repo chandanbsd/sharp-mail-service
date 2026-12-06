@@ -3,22 +3,20 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using SharpMail.Context.AzureSqlServer;
+using SharpMail.Store.AzureSqlServer;
 
 #nullable disable
 
-namespace SharpMail.Context.AzureSqlServer.Migrations;
+namespace SharpMail.Store.AzureSqlServer.Migrations;
 
 [DbContext(typeof(EmailAuditContext))]
-partial class EmailAuditContextModelSnapshot : ModelSnapshot
+[Migration("20261125185351_CreateEmailAudit")]
+partial class _20261125185351_CreateEmailAudit
 {
-    // If you encounter a merge conflict in the line below, it means you need to
-    // discard one of the migration branches and recreate its migrations on top of
-    // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125185351_CreateEmailAudit";
-
-    protected override void BuildModel(ModelBuilder modelBuilder)
+    /// <inheritdoc />
+    protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
@@ -27,7 +25,7 @@ partial class EmailAuditContextModelSnapshot : ModelSnapshot
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-        modelBuilder.Entity("SharpMail.Context.AzureSqlServer.Entities.EmailSubmission", b =>
+        modelBuilder.Entity("SharpMail.Store.AzureSqlServer.Entities.EmailSubmission", b =>
             {
                 b.Property<Guid>("AttemptId")
                     .ValueGeneratedOnAdd()
@@ -53,7 +51,7 @@ partial class EmailAuditContextModelSnapshot : ModelSnapshot
                 b.ToTable("SharpMailAttempts");
             });
 
-        modelBuilder.Entity("SharpMail.Context.AzureSqlServer.Entities.RecipientDeliveryEvent", b =>
+        modelBuilder.Entity("SharpMail.Store.AzureSqlServer.Entities.RecipientDeliveryEvent", b =>
             {
                 b.Property<Guid>("AttemptId")
                     .HasColumnType("uniqueidentifier");
@@ -71,9 +69,9 @@ partial class EmailAuditContextModelSnapshot : ModelSnapshot
                 b.ToTable("SharpMailDeliveries");
             });
 
-        modelBuilder.Entity("SharpMail.Context.AzureSqlServer.Entities.RecipientDeliveryEvent", b =>
+        modelBuilder.Entity("SharpMail.Store.AzureSqlServer.Entities.RecipientDeliveryEvent", b =>
             {
-                b.HasOne("SharpMail.Context.AzureSqlServer.Entities.EmailSubmission", null)
+                b.HasOne("SharpMail.Store.AzureSqlServer.Entities.EmailSubmission", null)
                     .WithMany()
                     .HasForeignKey("AttemptId")
                     .OnDelete(DeleteBehavior.Cascade)

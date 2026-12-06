@@ -4,10 +4,10 @@ using SharpMail.Data;
 using SharpMail.Data.Entities;
 using SharpMail.Data.Interfaces;
 
-namespace SharpMail.Context.AzureSqlServer.DataContexts;
+namespace SharpMail.Store.AzureSqlServer.Stores;
 
-internal sealed class AzureSqlServerDataContext(
-    IDbContextFactory<EmailAuditContext> contexts) : IEmailAuditDataContext
+internal sealed class SqlServerAuditStore(
+    IDbContextFactory<EmailAuditContext> contexts) : IEmailAuditStore
 {
     public async Task<bool> TryCreateAsync(EmailAttempt attempt, CancellationToken token)
     {

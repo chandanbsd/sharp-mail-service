@@ -2,15 +2,15 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Azure.Cosmos;
-using SharpMail.Context.AzureCosmosDb.Entities;
 using SharpMail.Data;
 using SharpMail.Data.Entities;
 using SharpMail.Data.Interfaces;
+using SharpMail.Store.AzureCosmosDb.Entities;
 
-namespace SharpMail.Context.AzureCosmosDb.DataContexts;
+namespace SharpMail.Store.AzureCosmosDb.Stores;
 
-internal sealed class AzureCosmosDbDataContext(
-    Container container) : IEmailAuditDataContext
+internal sealed class CosmosDbAuditStore(
+    Container container) : IEmailAuditStore
 {
     public Task<bool> TryCreateAsync(EmailAttempt attempt, CancellationToken token) =>
         CreateAsync(attempt.AttemptId, new EmailSubmissionDocument(attempt), token);

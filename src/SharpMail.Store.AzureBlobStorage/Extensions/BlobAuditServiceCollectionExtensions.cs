@@ -1,12 +1,12 @@
 using Azure.Storage.Blobs;
 using Microsoft.Extensions.DependencyInjection;
-using SharpMail.Context.AzureBlobStorage.DataContexts;
 using SharpMail.Data.Interfaces;
+using SharpMail.Store.AzureBlobStorage.Stores;
 
-namespace SharpMail.Context.AzureBlobStorage.Extensions;
+namespace SharpMail.Store.AzureBlobStorage.Extensions;
 
 public static class BlobAuditServiceCollectionExtensions
 {
     public static IServiceCollection AddBlobEmailAudit(this IServiceCollection services, BlobContainerClient container) =>
-        services.AddSingleton<IEmailAuditDataContext>(new AzureBlobStorageDataContext(container));
+        services.AddSingleton<IEmailAuditStore>(new BlobStorageAuditStore(container));
 }

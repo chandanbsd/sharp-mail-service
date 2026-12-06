@@ -8,9 +8,9 @@ SharpMail records the finalized message before invoking an application's mailer 
 |---|---|
 | SharpMail.Data | Message and audit records, delivery identity, serialization, and the storage contract. |
 | SharpMail.Core | Submission, lookup, delivery recording, and host-facing sender and renderer interfaces. Depends on Data. |
-| SharpMail.Context.AzureBlobStorage | Azure Blob Storage persistence. Depends on Data. |
-| SharpMail.Context.AzureCosmosDb | Cosmos DB persistence. Depends on Data. |
-| SharpMail.Context.AzureSqlServer | EF Core context, migrations, and Azure SQL persistence. Depends on Data. |
+| SharpMail.Store.AzureBlobStorage | Azure Blob Storage persistence. Depends on Data. |
+| SharpMail.Store.AzureCosmosDb | Cosmos DB persistence. Depends on Data. |
+| SharpMail.Store.AzureSqlServer | EF Core context, migrations, and Azure SQL persistence. Depends on Data. |
 | SharpMail.Renderer.Liquid | Liquid rendering and template registration. Implements the Core renderer interface. |
 
 Name operation inputs with an `Input` suffix and returned models with a `Result` suffix. For example, `EmailSendResult` reports what the SDK adapter observed, and `EmailSubmissionResult` includes the audited submission and its persistence status. Storage units live in `Entities` namespaces. Blob payloads use the shared audit entities directly. SQL maps table entities, and Cosmos wraps the shared payloads in documents carrying the item and partition keys.
@@ -21,7 +21,7 @@ Place each primary constructor parameter on its own line, starting on the line a
 
 An attempt is one intentional submission of a finalized email to the mailer. SharpMail allocates an attempt ID so a support ticket can point to that exact message, even if submission fails. Calling submit again with the same ID and content returns the recorded result. Deliberately sending another copy uses a new ID. Both copies can share the application's correlation ID, such as an order number. Later delivery or bounce events belong to the original submission.
 
-Inject `IEmailSubmissionService` to allocate an ID and submit, and `IEmailAuditService` to retrieve the record or append delivery events. Both live under `SharpMail.Core.Services.Interfaces`, alongside the sender and renderer interfaces. Storage providers implement `SharpMail.Data.Interfaces.IEmailAuditDataContext`. Custom exceptions live in `SharpMail.Core.Exceptions`, data contracts in the owning project's `Models` namespace, and DI extension methods in each package's `Extensions` namespace.
+Inject `IEmailSubmissionService` to allocate an ID and submit, and `IEmailAuditService` to retrieve the record or append delivery events. Both live under `SharpMail.Core.Services.Interfaces`, alongside the sender and renderer interfaces. Storage providers implement `SharpMail.Data.Interfaces.IEmailAuditStore`. Custom exceptions live in `SharpMail.Core.Exceptions`, data contracts in the owning project's `Models` namespace, and DI extension methods in each package's `Extensions` namespace.
 
 ## Run the end-to-end demo
 

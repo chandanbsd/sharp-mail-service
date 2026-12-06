@@ -24,9 +24,9 @@
     <Project Path="src/SharpMail.Renderer.Razor/SharpMail.Renderer.Razor.csproj" />
     <Project Path="src/SharpMail.Renderer.Liquid/SharpMail.Renderer.Liquid.csproj" />
   </Folder>
-  <Folder Name="/src/Contexts/">
-    <Project Path="src/SharpMail.Context.AzureSqlServer/SharpMail.Context.AzureSqlServer.csproj" />
-    <Project Path="src/SharpMail.Context.AzureBlobStorage/SharpMail.Context.AzureBlobStorage.csproj" />
-    <Project Path="src/SharpMail.Context.AzureCosmosDb/SharpMail.Context.AzureCosmosDb.csproj" />
+  <Folder Name="/src/Stores/">
+    <Project Path="src/SharpMail.Store.AzureSqlServer/SharpMail.Store.AzureSqlServer.csproj" />
+    <Project Path="src/SharpMail.Store.AzureBlobStorage/SharpMail.Store.AzureBlobStorage.csproj" />
+    <Project Path="src/SharpMail.Store.AzureCosmosDb/SharpMail.Store.AzureCosmosDb.csproj" />
   </Folder>
 </Solution>

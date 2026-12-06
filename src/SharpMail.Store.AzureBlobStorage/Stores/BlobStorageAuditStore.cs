@@ -7,10 +7,10 @@ using SharpMail.Data;
 using SharpMail.Data.Entities;
 using SharpMail.Data.Interfaces;
 
-namespace SharpMail.Context.AzureBlobStorage.DataContexts;
+namespace SharpMail.Store.AzureBlobStorage.Stores;
 
-internal sealed class AzureBlobStorageDataContext(
-    BlobContainerClient container) : IEmailAuditDataContext
+internal sealed class BlobStorageAuditStore(
+    BlobContainerClient container) : IEmailAuditStore
 {
     private BlobClient Snapshot(Guid id) => container.GetBlobClient($"attempts/{id:D}/snapshot");
     private BlobClient Outcome(Guid id) => container.GetBlobClient($"attempts/{id:D}/outcome");

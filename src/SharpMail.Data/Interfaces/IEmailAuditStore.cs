@@ -2,7 +2,7 @@ using SharpMail.Data.Entities;
 
 namespace SharpMail.Data.Interfaces;
 
-public interface IEmailAuditDataContext
+public interface IEmailAuditStore
 {
     Task<bool> TryCreateAsync(EmailAttempt attempt, CancellationToken cancellationToken);
     Task<EmailAttempt?> FindAsync(Guid attemptId, CancellationToken cancellationToken);
