@@ -16,7 +16,7 @@ partial class EmailAuditContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125185351_CreateEmailAudit";
+    public override string LastMigrationId => "20261206051245_CreateEmailAudit";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,11 +27,34 @@ partial class EmailAuditContextModelSnapshot : ModelSnapshot
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+        modelBuilder.Entity("SharpMail.Context.AzureSqlServer.Entities.AttemptRecipient", b =>
+            {
+                b.Property<Guid>("AttemptId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Address")
+                    .HasMaxLength(320)
+                    .HasColumnType("nvarchar(320)");
+
+                b.HasKey("AttemptId", "Address");
+
+                b.HasIndex("Address");
+
+                b.ToTable("SharpMailRecipients");
+            });
+
         modelBuilder.Entity("SharpMail.Context.AzureSqlServer.Entities.EmailSubmission", b =>
             {
                 b.Property<Guid>("AttemptId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("CorrelationId")
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<string>("Payload")
                     .IsRequired()
@@ -39,14 +62,27 @@ partial class EmailAuditContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("ProviderMessageId")
                     .HasMaxLength(256)
-                    .HasColumnType("nvarchar(256)");
+                    .HasColumnType("nvarchar(256)")
+                    .UseCollation("Latin1_General_100_BIN2");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("nvarchar(16)");
 
                 b.Property<string>("Transport")
                     .IsRequired()
                     .HasMaxLength(128)
-                    .HasColumnType("nvarchar(128)");
+                    .HasColumnType("nvarchar(128)")
+                    .UseCollation("Latin1_General_100_BIN2");
 
                 b.HasKey("AttemptId");
+
+                b.HasIndex("CorrelationId");
+
+                b.HasIndex("CreatedAtUtc");
+
+                b.HasIndex("Status", "CreatedAtUtc");
 
                 b.HasIndex("Transport", "ProviderMessageId");
 
@@ -69,6 +105,15 @@ partial class EmailAuditContextModelSnapshot : ModelSnapshot
                 b.HasKey("AttemptId", "EventKey");
 
                 b.ToTable("SharpMailDeliveries");
+            });
+
+        modelBuilder.Entity("SharpMail.Context.AzureSqlServer.Entities.AttemptRecipient", b =>
+            {
+                b.HasOne("SharpMail.Context.AzureSqlServer.Entities.EmailSubmission", null)
+                    .WithMany()
+                    .HasForeignKey("AttemptId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("SharpMail.Context.AzureSqlServer.Entities.RecipientDeliveryEvent", b =>

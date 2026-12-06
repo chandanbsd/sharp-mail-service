@@ -34,6 +34,80 @@ public sealed class SubmissionTests
     }
 
     [Fact]
+    public async Task A_sender_that_throws_leaves_the_outcome_unknown()
+    {
+        await using var harness = new Harness();
+        harness.Sender.Behavior = _ => throw new TimeoutException();
+        var result = await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message(), Token);
+        Assert.Equal(SubmissionStatus.Unknown, result.Attempt.Status);
+        Assert.Equal("TimeoutException", result.Attempt.FailureCode);
+        Assert.True(result.OutcomePersisted);
+    }
+
+    [Fact]
+    public async Task A_cancelled_sender_leaves_the_outcome_unknown_instead_of_failed()
+    {
+        await using var harness = new Harness();
+        harness.Sender.Behavior = _ => throw new TaskCanceledException();
+        var result = await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message(), Token);
+        Assert.Equal(SubmissionStatus.Unknown, result.Attempt.Status);
+    }
+
+    [Fact]
+    public async Task Send_failures_and_unsaved_outcomes_are_logged_without_message_content()
+    {
+        await using var harness = new Harness();
+        harness.Sender.Behavior = _ => throw new TimeoutException();
+        harness.Store.FailCompletion = true;
+        await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message("Secret subject"), Token);
+        var entries = harness.Logs.Entries;
+        Assert.Contains(entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Exception is TimeoutException);
+        Assert.Contains(entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Exception is InvalidOperationException);
+        Assert.DoesNotContain(entries, e => e.Message.Contains("Secret subject", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_oversized_provider_id_is_dropped_but_the_attempt_stays_accepted()
+    {
+        await using var harness = new Harness();
+        harness.Sender.Behavior = _ => Task.FromResult(new EmailSendResult(true, new string('x', 300)));
+        var result = await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message(), Token);
+        Assert.Equal(SubmissionStatus.Accepted, result.Attempt.Status);
+        Assert.Null(result.Attempt.ProviderMessageId);
+    }
+
+    [Fact]
+    public async Task A_retry_is_recognised_across_a_stored_fingerprint_version()
+    {
+        await using var harness = new Harness();
+        var id = harness.Submission.NewAttemptId();
+        await harness.Submission.SubmitAsync(id, null, Samples.Message(), Token);
+        var stored = (await harness.Store.FindAsync(id, Token))!;
+        Assert.StartsWith("v1:", stored.MessageFingerprint);
+        Assert.True((await harness.Submission.SubmitAsync(id, null, Samples.Message(), Token)).Reused);
+    }
+
+    [Fact]
+    public async Task A_record_from_a_newer_schema_is_refused()
+    {
+        await using var harness = new Harness();
+        var id = harness.Submission.NewAttemptId();
+        await harness.Submission.SubmitAsync(id, null, Samples.Message(), Token);
+        var stored = (await harness.Store.FindAsync(id, Token))!;
+        await harness.Store.TryResolveAsync(stored with { SchemaVersion = 99 }, SubmissionStatus.Accepted, Token);
+        await Assert.ThrowsAsync<NotSupportedException>(() => harness.Submission.SubmitAsync(id, null, Samples.Message(), Token));
+    }
+
+    [Fact]
+    public async Task An_over_long_correlation_id_is_rejected_before_storage()
+    {
+        await using var harness = new Harness();
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), new string('c', 257), Samples.Message(), Token));
+        Assert.Empty(harness.Sender.Sent);
+    }
+
+    [Fact]
     public async Task Repeating_an_unchanged_submission_returns_the_recorded_attempt_without_sending()
     {
         await using var harness = new Harness();

@@ -11,4 +11,6 @@ public sealed record EmailAttemptResult(
     DateTimeOffset? AcceptedBySdkAtUtc = null,
     string? ProviderMessageId = null,
     string? FailureCode = null,
-    int SchemaVersion = 1);
+    int SchemaVersion = 2,
+    DateTimeOffset? ResolvedAtUtc = null,
+    string? ResolutionReason = null);

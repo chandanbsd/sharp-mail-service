@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using SharpMail.Data.Entities;
 using SharpMail.Data.Interfaces;
+using SharpMail.Data.Models;
 
 namespace SharpMail.Tests.Support;
 
@@ -22,11 +23,18 @@ internal sealed class InMemoryAuditStore : IEmailAuditDataContext
     public Task<EmailAttempt?> FindAsync(Guid attemptId, CancellationToken cancellationToken) =>
         Task.FromResult(attempts.GetValueOrDefault(attemptId));
 
-    public Task CompleteAsync(EmailAttempt completed, CancellationToken cancellationToken)
+    public Task<bool> CompleteAsync(EmailAttempt completed, CancellationToken cancellationToken) =>
+        TryResolveAsync(completed, SubmissionStatus.Pending, cancellationToken);
+
+    public Task<bool> TryResolveAsync(EmailAttempt resolved, SubmissionStatus expected, CancellationToken cancellationToken)
     {
         if (FailCompletion) throw new InvalidOperationException("Store unavailable.");
-        attempts[completed.AttemptId] = completed;
-        return Task.CompletedTask;
+        lock (attempts)
+        {
+            if (!attempts.TryGetValue(resolved.AttemptId, out var current) || current.Status != expected) return Task.FromResult(false);
+            attempts[resolved.AttemptId] = resolved;
+            return Task.FromResult(true);
+        }
     }
 
     public Task<IReadOnlyList<Guid>> FindByProviderIdAsync(string transport, string messageId, CancellationToken cancellationToken) =>

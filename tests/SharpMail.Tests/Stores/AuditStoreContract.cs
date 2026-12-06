@@ -88,4 +88,66 @@ public abstract class AuditStoreContract
         Assert.False(await store.TryAppendAsync(attempt.AttemptId, delivery, Token));
         Assert.Single(await store.ReadEventsAsync(attempt.AttemptId, Token));
     }
+
+    [Fact]
+    public async Task An_attempt_completes_only_once()
+    {
+        var store = await StoreAsync();
+        var attempt = NewAttempt();
+        await store.TryCreateAsync(attempt, Token);
+        Assert.True(await store.CompleteAsync(attempt with { Status = SubmissionStatus.Accepted, ProviderMessageId = "first" }, Token));
+        Assert.False(await store.CompleteAsync(attempt with { Status = SubmissionStatus.Failed, ProviderMessageId = "second" }, Token));
+        var found = await store.FindAsync(attempt.AttemptId, Token);
+        Assert.Equal(SubmissionStatus.Accepted, found!.Status);
+        Assert.Equal("first", found.ProviderMessageId);
+        Assert.Empty(await store.FindByProviderIdAsync(attempt.Transport, "second", Token));
+    }
+
+    [Fact]
+    public async Task An_unknown_attempt_can_be_resolved_once()
+    {
+        var store = await StoreAsync();
+        var attempt = NewAttempt();
+        await store.TryCreateAsync(attempt, Token);
+        await store.CompleteAsync(attempt with { Status = SubmissionStatus.Unknown, FailureCode = "TimeoutException" }, Token);
+        var resolved = attempt with { Status = SubmissionStatus.Accepted, FailureCode = "TimeoutException" } with { ResolutionReason = "seen in provider log" };
+        Assert.True(await store.TryResolveAsync(resolved, SubmissionStatus.Unknown, Token));
+        Assert.False(await store.TryResolveAsync(resolved with { Status = SubmissionStatus.Failed }, SubmissionStatus.Unknown, Token));
+        var found = await store.FindAsync(attempt.AttemptId, Token);
+        Assert.Equal(SubmissionStatus.Accepted, found!.Status);
+        Assert.Equal("seen in provider log", found.ResolutionReason);
+    }
+
+    [Fact]
+    public async Task A_pending_attempt_can_be_resolved_and_a_missing_one_cannot()
+    {
+        var store = await StoreAsync();
+        var attempt = NewAttempt();
+        await store.TryCreateAsync(attempt, Token);
+        Assert.True(await store.TryResolveAsync(attempt with { Status = SubmissionStatus.Failed }, SubmissionStatus.Pending, Token));
+        Assert.False(await store.TryResolveAsync(NewAttempt() with { Status = SubmissionStatus.Failed }, SubmissionStatus.Pending, Token));
+        Assert.False(await store.CompleteAsync(attempt with { Status = SubmissionStatus.Accepted }, Token));
+    }
+
+    [Fact]
+    public async Task Concurrent_completions_have_exactly_one_winner()
+    {
+        var store = await StoreAsync();
+        var attempt = NewAttempt();
+        await store.TryCreateAsync(attempt, Token);
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(i =>
+            store.CompleteAsync(attempt with { Status = SubmissionStatus.Accepted, ProviderMessageId = "p" + i }, Token)));
+        Assert.Single(results, won => won);
+    }
+
+    [Fact]
+    public async Task Long_provider_ids_and_transports_up_to_the_limits_are_stored()
+    {
+        var store = await StoreAsync();
+        var attempt = NewAttempt(transport: new string('t', SharpMail.Data.AuditLimits.MaxTransportLength));
+        await store.TryCreateAsync(attempt, Token);
+        var id = new string('p', SharpMail.Data.AuditLimits.MaxProviderMessageIdLength);
+        Assert.True(await store.CompleteAsync(attempt with { Status = SubmissionStatus.Accepted, ProviderMessageId = id }, Token));
+        Assert.Equal([attempt.AttemptId], await store.FindByProviderIdAsync(attempt.Transport, id, Token));
+    }
 }
