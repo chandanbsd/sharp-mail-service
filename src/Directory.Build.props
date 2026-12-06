@@ -1,7 +1,31 @@
 <Project>
   <Import Project="../Directory.Build.props" />
   <PropertyGroup>
+    <TargetFramework />
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <!-- Microsoft.Extensions and EF Core packages follow the target framework's major version. -->
+    <MicrosoftVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.0</MicrosoftVersion>
+    <MicrosoftVersion Condition="'$(TargetFramework)' != 'net10.0'">11.0.0</MicrosoftVersion>
+  </PropertyGroup>
+  <PropertyGroup Label="Package">
+    <Version>0.1.0</Version>
+    <Authors>Chandan Bangalore Shankar Denanath</Authors>
+    <Copyright>Copyright (c) 2026 Chandan Bangalore Shankar Denanath</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/chandanbsd/sharp-mail-service</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/chandanbsd/sharp-mail-service</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>email;audit;mail;smtp;templates;liquid;razor</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>https://github.com/chandanbsd/sharp-mail-service/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Members without XML comments are not yet required to have one. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)../README.md" Pack="true" PackagePath="/" />

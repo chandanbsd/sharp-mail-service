@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Reads SharpMail email templates from Azure Blob Storage.</Description>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SharpMail.Templates/SharpMail.Templates.csproj" />
 <PackageReference Include="Azure.Storage.Blobs" Version="12.30.2" />

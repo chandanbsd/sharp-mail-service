@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Template renderer interface, template keys and template source contracts for SharpMail.</Description>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SharpMail.Data/SharpMail.Data.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(MicrosoftVersion)" />
   </ItemGroup>
 </Project>

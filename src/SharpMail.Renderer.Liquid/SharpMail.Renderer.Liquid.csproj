@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Liquid email template renderer for SharpMail, with support for redacting secrets.</Description>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SharpMail.Templates/SharpMail.Templates.csproj" />
     <PackageReference Include="Fluid.Core" Version="3.0.0" />

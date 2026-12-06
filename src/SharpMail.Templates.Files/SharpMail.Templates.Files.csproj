@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Reads SharpMail email templates from files.</Description>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SharpMail.Templates/SharpMail.Templates.csproj" />
-
   </ItemGroup>
 </Project>
