@@ -22,4 +22,16 @@ public interface IEmailAuditService
     /// SharpMail never resends. A finished attempt cannot be resolved again.
     /// </summary>
     Task<AttemptResolutionResult> ResolveAsync(Guid attemptId, SubmissionStatus status, string reason, CancellationToken token);
+
+    /// <summary>Finds attempts by correlation ID, recipient, status or creation date, newest first.</summary>
+    Task<IReadOnlyList<AttemptSummary>> SearchAsync(AttemptQuery query, CancellationToken token);
+
+    /// <summary>Deletes one attempt with its events and attachments. Returns false when it does not exist.</summary>
+    Task<bool> DeleteAsync(Guid attemptId, CancellationToken token);
+
+    /// <summary>
+    /// Deletes every attempt created before the given time, with its events and attachments, and returns how many.
+    /// The time may not be in the future, so a purge cannot erase current records by mistake.
+    /// </summary>
+    Task<int> PurgeAsync(DateTimeOffset olderThan, CancellationToken token);
 }

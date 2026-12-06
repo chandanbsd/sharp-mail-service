@@ -20,9 +20,13 @@ public abstract class AuditStoreContract
         return store!;
     }
 
-    protected static EmailAttempt NewAttempt(string? transport = null, EmailMessageInput? message = null) =>
-        new(Guid.CreateVersion7(), "correlation", transport ?? "t-" + Guid.NewGuid().ToString("N"),
-            message ?? Samples.Message(), DateTimeOffset.UtcNow);
+    protected static EmailAttempt NewAttempt(
+        string? transport = null,
+        EmailMessageInput? message = null,
+        string? correlation = "correlation",
+        DateTimeOffset? createdAt = null) =>
+        new(Guid.CreateVersion7(), correlation, transport ?? "t-" + Guid.NewGuid().ToString("N"),
+            message ?? Samples.Message(), createdAt ?? DateTimeOffset.UtcNow);
 
     [Fact]
     public async Task Creating_the_same_attempt_twice_reports_a_duplicate()
@@ -213,5 +217,121 @@ public abstract class AuditStoreContract
         var found = (await store.FindAsync(attempt.AttemptId, Token))!;
         Assert.Equal("Code [REDACTED]", found.Message.Content.Subject);
         Assert.Null(found.Message.Content.Redacted);
+    }
+
+    private static string Unique() => Guid.NewGuid().ToString("N");
+
+    [Fact]
+    public async Task Search_finds_attempts_by_correlation_id_exactly_and_newest_first()
+    {
+        var store = await StoreAsync();
+        var key = "corr-" + Unique();
+        var older = NewAttempt(correlation: key, createdAt: DateTimeOffset.UtcNow.AddMinutes(-5));
+        var newer = NewAttempt(correlation: key);
+        var other = NewAttempt(correlation: key.ToUpperInvariant());
+        foreach (var attempt in new[] { older, newer, other }) await store.TryCreateAsync(attempt, Token);
+        Assert.Equal([newer.AttemptId, older.AttemptId], await store.SearchAsync(new AttemptQuery(CorrelationId: key).Normalize(), Token));
+    }
+
+    [Fact]
+    public async Task Search_finds_attempts_by_any_recipient_ignoring_case()
+    {
+        var store = await StoreAsync();
+        var address = $"{Unique()}@example.com";
+        var toRecipient = NewAttempt(message: Samples.Message(to: address));
+        var ccRecipient = NewAttempt(message: Samples.Message() with { Cc = [new(address.ToUpperInvariant())] });
+        var unrelated = NewAttempt();
+        foreach (var attempt in new[] { toRecipient, ccRecipient, unrelated }) await store.TryCreateAsync(attempt, Token);
+        var found = await store.SearchAsync(new AttemptQuery(RecipientAddress: address.ToUpperInvariant()).Normalize(), Token);
+        Assert.Equal(2, found.Count);
+        Assert.Contains(toRecipient.AttemptId, found);
+        Assert.Contains(ccRecipient.AttemptId, found);
+    }
+
+    [Fact]
+    public async Task Search_filters_by_status_and_date_to_list_stale_attempts()
+    {
+        var store = await StoreAsync();
+        var key = "stale-" + Unique();
+        var old = DateTimeOffset.UtcNow.AddDays(-3);
+        var stalePending = NewAttempt(correlation: key, createdAt: old);
+        var staleUnknown = NewAttempt(correlation: key, createdAt: old.AddMinutes(1));
+        var done = NewAttempt(correlation: key, createdAt: old.AddMinutes(2));
+        var fresh = NewAttempt(correlation: key);
+        foreach (var attempt in new[] { stalePending, staleUnknown, done, fresh }) await store.TryCreateAsync(attempt, Token);
+        await store.CompleteAsync(staleUnknown with { Status = SubmissionStatus.Unknown }, Token);
+        await store.CompleteAsync(done with { Status = SubmissionStatus.Accepted }, Token);
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-1);
+
+        var pending = await store.SearchAsync(new AttemptQuery(key, Status: SubmissionStatus.Pending, CreatedBefore: cutoff).Normalize(), Token);
+        var unknown = await store.SearchAsync(new AttemptQuery(key, Status: SubmissionStatus.Unknown, CreatedBefore: cutoff).Normalize(), Token);
+        var window = await store.SearchAsync(new AttemptQuery(key, CreatedFrom: old.AddSeconds(30), CreatedBefore: old.AddMinutes(3)).Normalize(), Token);
+        Assert.Equal([stalePending.AttemptId], pending);
+        Assert.Equal([staleUnknown.AttemptId], unknown);
+        Assert.Equal([done.AttemptId, staleUnknown.AttemptId], window);
+    }
+
+    [Fact]
+    public async Task Search_stops_at_the_limit()
+    {
+        var store = await StoreAsync();
+        var key = "limit-" + Unique();
+        for (var i = 0; i < 4; i++) await store.TryCreateAsync(NewAttempt(correlation: key), Token);
+        Assert.Equal(3, (await store.SearchAsync(new AttemptQuery(key, Limit: 3).Normalize(), Token)).Count);
+    }
+
+    [Fact]
+    public async Task Deleting_an_attempt_removes_it_and_everything_stored_for_it()
+    {
+        var store = await StoreAsync();
+        var key = "delete-" + Unique();
+        var message = (Samples.Message() with { Attachments = [new("a.bin", "application/octet-stream", [1, 2, 3])] }).Normalize();
+        var attempt = NewAttempt(message: message, correlation: key);
+        await store.TryCreateAsync(attempt, Token);
+        await store.CompleteAsync(attempt with { Status = SubmissionStatus.Accepted, ProviderMessageId = "del-" + key }, Token);
+        await store.TryAppendAsync(attempt.AttemptId,
+            new(new("e1", "to@example.com", DeliveryKind.Delivered, DateTimeOffset.UtcNow), DateTimeOffset.UtcNow), Token);
+
+        Assert.True(await store.DeleteAsync(attempt.AttemptId, Token));
+        Assert.Null(await store.FindAsync(attempt.AttemptId, Token));
+        Assert.Empty(await store.ReadEventsAsync(attempt.AttemptId, Token));
+        Assert.Empty(await store.FindByProviderIdAsync(attempt.Transport, "del-" + key, Token));
+        Assert.Empty(await store.SearchAsync(new AttemptQuery(CorrelationId: key).Normalize(), Token));
+        Assert.False(await store.DeleteAsync(attempt.AttemptId, Token));
+    }
+
+    [Fact]
+    public async Task Deleting_one_attempt_leaves_the_others()
+    {
+        var store = await StoreAsync();
+        var key = "keep-" + Unique();
+        var gone = NewAttempt(correlation: key);
+        var kept = NewAttempt(correlation: key);
+        await store.TryCreateAsync(gone, Token);
+        await store.TryCreateAsync(kept, Token);
+        await store.DeleteAsync(gone.AttemptId, Token);
+        Assert.Equal([kept.AttemptId], await store.SearchAsync(new AttemptQuery(CorrelationId: key).Normalize(), Token));
+        Assert.NotNull(await store.FindAsync(kept.AttemptId, Token));
+    }
+
+    [Fact]
+    public async Task Purging_removes_attempts_created_before_the_cutoff_and_keeps_the_rest()
+    {
+        var store = await StoreAsync();
+        var key = "purge-" + Unique();
+        var year = DateTimeOffset.Parse("2001-01-01T00:00:00Z").AddDays(Random.Shared.Next(0, 300));
+        var message = (Samples.Message() with { Attachments = [new("a.bin", "application/octet-stream", [9])] }).Normalize();
+        var old = NewAttempt(message: message, correlation: key, createdAt: year);
+        var recent = NewAttempt(correlation: key, createdAt: year.AddDays(2));
+        await store.TryCreateAsync(old, Token);
+        await store.TryCreateAsync(recent, Token);
+        await store.TryAppendAsync(old.AttemptId,
+            new(new("e1", "to@example.com", DeliveryKind.Delivered, DateTimeOffset.UtcNow), DateTimeOffset.UtcNow), Token);
+
+        Assert.True(await store.PurgeAsync(year.AddDays(1), Token) >= 1);
+        Assert.Null(await store.FindAsync(old.AttemptId, Token));
+        Assert.Empty(await store.ReadEventsAsync(old.AttemptId, Token));
+        Assert.NotNull(await store.FindAsync(recent.AttemptId, Token));
+        Assert.Equal([recent.AttemptId], await store.SearchAsync(new AttemptQuery(CorrelationId: key).Normalize(), Token));
     }
 }

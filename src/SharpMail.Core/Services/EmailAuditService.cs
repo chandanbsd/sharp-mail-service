@@ -75,4 +75,29 @@ internal sealed class EmailAuditService(
             ? AttemptResolutionResult.Resolved
             : AttemptResolutionResult.NotResolvable;
     }
+
+    public async Task<IReadOnlyList<AttemptSummary>> SearchAsync(AttemptQuery query, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var ids = await dataContext.SearchAsync(query.Normalize(), token);
+        var summaries = new List<AttemptSummary>(ids.Count);
+        foreach (var id in ids)
+        {
+            // An attempt deleted since the search simply drops out of the page.
+            if (await dataContext.FindAsync(id, token) is not { } a) continue;
+            summaries.Add(new(a.AttemptId, a.CorrelationId, a.Transport, a.Status, a.CreatedAtUtc, a.CompletedAtUtc,
+                a.ProviderMessageId, a.Message.Content.Subject, [.. a.Message.RecipientAddresses()]));
+        }
+
+        return summaries;
+    }
+
+    public Task<bool> DeleteAsync(Guid attemptId, CancellationToken token) => dataContext.DeleteAsync(attemptId, token);
+
+    public Task<int> PurgeAsync(DateTimeOffset olderThan, CancellationToken token)
+    {
+        if (olderThan == default || olderThan > clock.GetUtcNow())
+            throw new ArgumentException("Give a time in the past; records created before it are deleted.", nameof(olderThan));
+        return dataContext.PurgeAsync(olderThan.ToUniversalTime(), token);
+    }
 }

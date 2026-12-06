@@ -94,6 +94,44 @@ internal sealed class CosmosDbAuditStore(
         QueryAsync<RecipientDeliveryEvent>(new QueryDefinition("SELECT VALUE c.delivery FROM c WHERE IS_DEFINED(c.delivery)"),
             new QueryRequestOptions { PartitionKey = Partition(attemptId) }, token);
 
+    public async Task<IReadOnlyList<Guid>> SearchAsync(AttemptQuery query, CancellationToken token)
+    {
+        var filters = new List<string> { "c.id = 'attempt'" };
+        var parameters = new Dictionary<string, object>();
+        if (query.CorrelationId is { } correlation) { filters.Add("c.attempt.correlationId = @correlation"); parameters["@correlation"] = correlation; }
+        if (query.Status is { } status) { filters.Add("c.attempt.status = @status"); parameters["@status"] = status.ToString(); }
+        if (query.CreatedFrom is { } from) { filters.Add("c.createdAtTicks >= @from"); parameters["@from"] = from.UtcTicks; }
+        if (query.CreatedBefore is { } before) { filters.Add("c.createdAtTicks < @before"); parameters["@before"] = before.UtcTicks; }
+        if (query.RecipientAddress is { } address) { filters.Add("ARRAY_CONTAINS(c.recipients, @address)"); parameters["@address"] = address; }
+        var definition = new QueryDefinition(
+            $"SELECT TOP {query.Limit} VALUE c.attemptId FROM c WHERE {string.Join(" AND ", filters)} ORDER BY c.createdAtTicks DESC");
+        foreach (var (name, value) in parameters) definition = definition.WithParameter(name, value);
+        return await QueryAsync<Guid>(definition, null, token);
+    }
+
+    public async Task<bool> DeleteAsync(Guid attemptId, CancellationToken token)
+    {
+        var items = await QueryAsync<string>(new QueryDefinition("SELECT VALUE c.id FROM c"),
+            new QueryRequestOptions { PartitionKey = Partition(attemptId) }, token);
+        // The attempt goes last, so a failed delete can be repeated and still finds the attempt.
+        foreach (var id in items.Where(id => id != "attempt"))
+            using (await container.DeleteItemStreamAsync(id, Partition(attemptId), cancellationToken: token)) { }
+        using var response = await container.DeleteItemStreamAsync("attempt", Partition(attemptId), cancellationToken: token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return false;
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
+    public async Task<int> PurgeAsync(DateTimeOffset createdBefore, CancellationToken token)
+    {
+        var ids = await QueryAsync<Guid>(new QueryDefinition("SELECT VALUE c.attemptId FROM c WHERE c.id = 'attempt' AND c.createdAtTicks < @before")
+            .WithParameter("@before", createdBefore.UtcTicks), null, token);
+        var removed = 0;
+        foreach (var id in ids)
+            if (await DeleteAsync(id, token)) removed++;
+        return removed;
+    }
+
     private async Task<IReadOnlyList<T>> QueryAsync<T>(QueryDefinition query, QueryRequestOptions? options, CancellationToken token)
     {
         var results = new List<T>();

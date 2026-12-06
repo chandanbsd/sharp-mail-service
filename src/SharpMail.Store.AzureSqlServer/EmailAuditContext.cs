@@ -23,7 +23,7 @@ public sealed class EmailAuditContext(
         attempts.Property(a => a.Transport).HasMaxLength(AuditLimits.MaxTransportLength).UseCollation(ExactCollation);
         attempts.Property(a => a.ProviderMessageId).HasMaxLength(AuditLimits.MaxProviderMessageIdLength).UseCollation(ExactCollation);
         attempts.Property(a => a.Status).HasMaxLength(16);
-        attempts.Property(a => a.CorrelationId).HasMaxLength(AuditLimits.MaxCorrelationIdLength);
+        attempts.Property(a => a.CorrelationId).HasMaxLength(AuditLimits.MaxCorrelationIdLength).UseCollation(ExactCollation);
         attempts.HasIndex(a => new { a.Transport, a.ProviderMessageId });
         attempts.HasIndex(a => new { a.Status, a.CreatedAtUtc });
         attempts.HasIndex(a => a.CreatedAtUtc);
