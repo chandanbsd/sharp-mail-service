@@ -1,0 +1,41 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    services:
+      sql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: Sharp_Mail_1234
+        ports:
+          - 1433:1433
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Start Azurite and the Cosmos DB emulator
+        run: |
+          docker run -d --name azurite -p 10000:10000 mcr.microsoft.com/azure-storage/azurite azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+          docker run -d --name cosmos -p 8081:8081 mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-latest --protocol https
+      - run: dotnet restore SharpMail.slnx
+      - name: Check formatting
+        run: dotnet format SharpMail.slnx --verify-no-changes --no-restore
+      - run: dotnet build SharpMail.slnx --configuration Release --no-restore
+      - name: Wait for the emulators
+        run: |
+          for i in $(seq 1 60); do
+            curl -fsk https://localhost:8081/ >/dev/null 2>&1 && break
+            sleep 5
+          done
+      - name: Test
+        env:
+          SHARPMAIL_TEST_SQL: Server=localhost,1433;User Id=sa;Password=Sharp_Mail_1234;TrustServerCertificate=True
+          SHARPMAIL_TEST_BLOB: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;
+          SHARPMAIL_TEST_COSMOS: https://localhost:8081
+        run: dotnet test --project tests/SharpMail.Tests --configuration Release --no-build

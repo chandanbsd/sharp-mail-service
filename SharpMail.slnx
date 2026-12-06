@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/tests/">
     <Project Path="tests/SharpMail.Rendering.Templates/SharpMail.Rendering.Templates.csproj" />
+    <Project Path="tests/SharpMail.Tests/SharpMail.Tests.csproj" />
     <Project Path="tests/SharpMail.Rendering.Verification/SharpMail.Rendering.Verification.csproj" />
   </Folder>
   <Folder Name="/demo/">
