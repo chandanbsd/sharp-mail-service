@@ -136,7 +136,7 @@ try
     var submission = submissionScope.ServiceProvider.GetRequiredService<IEmailSubmissionService>();
     foreach (var content in new[] { rendered, razorRendered, new TemplateRenderResult("External", null, "Already rendered") })
     {
-        var message = new EmailMessageInput(new("sender@example.com"), [new("reader@example.com")], [], [], null, content);
+        var message = new EmailMessageInput(new("sender@example.com"), [new("reader@example.com")], [], [], null, content).Normalize();
         var result = await submission.SubmitAsync(submission.NewAttemptId(), null, message, CancellationToken.None);
         Check(result.OutcomePersisted, "Final content submitted");
         sender.Verify(x => x.SubmitAsync(It.IsAny<Guid>(), message, It.IsAny<CancellationToken>()), Times.Once);
