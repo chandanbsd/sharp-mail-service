@@ -36,12 +36,12 @@ internal sealed class AzureCosmosDbDataContext(
     public async Task<EmailAttempt?> FindAsync(Guid attemptId, CancellationToken token)
     {
         if ((await ReadAsync(attemptId, token))?.Attempt is not { } attempt) return null;
-        if (attempt.Message.Attachments.All(a => a.Length == 0 || a.Content is not null)) return attempt;
+        if (attempt.Message.Attachments.All(a => a.Length == 0 || a.Content is not null || a.IsSensitive)) return attempt;
         var chunks = (await QueryAsync<AttachmentChunkDocument>(
             new QueryDefinition("SELECT * FROM c WHERE c.kind = 'attachment'"),
             new QueryRequestOptions { PartitionKey = Partition(attemptId) }, token))
             .OrderBy(c => c.AttachmentIndex).ThenBy(c => c.Sequence).ToArray();
-        var attachments = attempt.Message.Attachments.Select((a, index) => a.Length == 0 || a.Content is not null ? a : a with
+        var attachments = attempt.Message.Attachments.Select((a, index) => a.Length == 0 || a.Content is not null || a.IsSensitive ? a : a with
         {
             Content = chunks.Where(c => c.AttachmentIndex == index).SelectMany(c => Convert.FromBase64String(c.Data)).ToArray()
         });

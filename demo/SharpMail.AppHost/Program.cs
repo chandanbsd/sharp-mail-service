@@ -50,6 +50,7 @@ IResourceBuilder<ContainerResource> AddDemoApi(string auditSink, int hostPort)
         .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
         .WithEnvironment("EmailAudit__Sink", auditSink)
         .WithEnvironment("SharpMail__RecipientWhitelist__Mode", "Off")
+        .WithEnvironment("SharpMail__FingerprintKey", "demo-only-fingerprint-key-do-not-reuse")
         .WithEnvironment("Mailpit__SmtpEndpoint", mailpit.GetEndpoint("smtp"))
         .WaitFor(mailpit);
     if (emailStateBus is not null) api.WithReference(emailStateBus);

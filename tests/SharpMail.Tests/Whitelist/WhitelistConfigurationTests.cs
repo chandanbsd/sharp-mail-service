@@ -23,6 +23,8 @@ public sealed class WhitelistConfigurationTests
     [InlineData("""{"SharpMail":{}}""", "Mode")]
     [InlineData("""{"SharpMail":{"RecipientWhitelist":{"Mode":"Redirect"}}}""", "at least one address")]
     [InlineData("""{"SharpMail":{"RecipientWhitelist":{"Mode":"Redirect","Addresses":"not-an-address"}}}""", "not a valid email")]
+    [InlineData("""{"SharpMail":{"RecipientWhitelist":{"Mode":"Off"},"FingerprintKey":"short"}}""", "at least 16")]
+    [InlineData("""{"SharpMail":{"RecipientWhitelist":{"Mode":"Off"},"MaxRecipients":0}}""", "MaxRecipients")]
     [InlineData("""{"SharpMail":{"RecipientWhitelist":{"Mode":"Off","Adresses":"a@example.com"}}}""", "Unknown setting")]
     [InlineData("""{"SharpMail":{"RecipientWhitelst":{"Mode":"Off"}}}""", "Unknown setting")]
     public void Invalid_configuration_is_reported(string json, string expected) =>

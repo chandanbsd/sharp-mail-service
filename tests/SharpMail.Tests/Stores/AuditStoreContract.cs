@@ -185,4 +185,33 @@ public abstract class AuditStoreContract
         Assert.Equal(SubmissionStatus.Accepted, completed.Status);
         Assert.Equal(content, completed.Message.Attachments[0].Content);
     }
+
+    [Fact]
+    public async Task A_sensitive_attachment_keeps_its_description_without_content()
+    {
+        var store = await StoreAsync();
+        var message = (Samples.Message() with
+        {
+            Attachments = [new("a.pdf", "application/pdf", null, IsSensitive: true, Length: 12), new("b.bin", "application/octet-stream", [7, 8])]
+        }).Normalize();
+        var attempt = NewAttempt(message: message);
+        await store.TryCreateAsync(attempt, Token);
+        var found = (await store.FindAsync(attempt.AttemptId, Token))!.Message.Attachments;
+        Assert.Null(found[0].Content);
+        Assert.Equal(12, found[0].Length);
+        Assert.True(found[0].IsSensitive);
+        Assert.Equal([7, 8], found[1].Content);
+    }
+
+    [Fact]
+    public async Task A_redacted_stored_message_never_contains_the_secret()
+    {
+        var store = await StoreAsync();
+        var attempt = NewAttempt(message: Samples.Message("Code [REDACTED]"));
+        await store.TryCreateAsync(attempt, Token);
+        await store.CompleteAsync(attempt with { Status = SubmissionStatus.Accepted }, Token);
+        var found = (await store.FindAsync(attempt.AttemptId, Token))!;
+        Assert.Equal("Code [REDACTED]", found.Message.Content.Subject);
+        Assert.Null(found.Message.Content.Redacted);
+    }
 }

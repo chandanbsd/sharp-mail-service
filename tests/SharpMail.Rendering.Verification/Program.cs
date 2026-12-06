@@ -31,7 +31,7 @@ Directory.CreateDirectory(Path.Combine(directory, "receipt"));
 try
 {
     var template = new EmailTemplate("Receipt for {{ name }}", "<p>Hello {{ name }}</p>", "Hello {{ name }}");
-    var model = new Dictionary<string, string> { ["name"] = "Alice & <Bob>" };
+    var model = new Dictionary<string, object?> { ["name"] = "Alice & <Bob>" };
     await File.WriteAllTextAsync(Path.Combine(directory, "receipt/subject.liquid"), template.Subject);
     await File.WriteAllTextAsync(Path.Combine(directory, "receipt/body.html.liquid"), template.HtmlBody);
     await File.WriteAllTextAsync(Path.Combine(directory, "receipt/body.txt.liquid"), template.TextBody);
@@ -53,7 +53,7 @@ try
     await Throws<ArgumentException>(() => liquid.RenderAsync(template with { TextBody = "{% for i in (1..200000) %}{{ i }}{% endfor %}" }, model));
     await Task.WhenAll(Enumerable.Range(0, 20).Select(async i =>
     {
-        var concurrent = await liquid.RenderAsync(template, new Dictionary<string, string> { ["name"] = i.ToString() });
+        var concurrent = await liquid.RenderAsync(template, new Dictionary<string, object?> { ["name"] = i.ToString() });
         Check(concurrent.Subject == $"Receipt for {i}", "Isolated render models");
     }));
     await Throws<OperationCanceledException>(() => liquid.RenderAsync("receipt", model, new CancellationToken(true)));

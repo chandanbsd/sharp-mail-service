@@ -2,19 +2,22 @@ using System.Text.Encodings.Web;
 using Fluid;
 using SharpMail.Core.Services.Interfaces;
 using SharpMail.Data.Models;
+using SharpMail.Renderer.Liquid.Rendering;
 using SharpMail.Templates;
 using SharpMail.Templates.Interfaces;
 using SharpMail.Templates.Models;
 
 namespace SharpMail.Renderer.Liquid.Services;
 
-public sealed class LiquidEmailRenderer(IEmailTemplateSource? source = null) : ITemplateRenderer
+public sealed class LiquidEmailRenderer(
+    IEmailTemplateSource? source = null) : ITemplateRenderer
 {
     private readonly FluidParser parser = new();
     private readonly TemplateOptions options = new TemplateOptionsBuilder().WithStrictVariables(true)
-        .WithStrictFilters(true).WithMaxSteps(100_000).Build();
+        .WithStrictFilters(true).WithMaxSteps(100_000)
+        .AddValueConverter(value => value is SensitiveValue secret ? new SensitiveFluidValue(secret) : null).Build();
 
-    public async Task<TemplateRenderResult> RenderAsync(string templateKey, IReadOnlyDictionary<string, string> model,
+    public async Task<TemplateRenderResult> RenderAsync(string templateKey, IReadOnlyDictionary<string, object?> model,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -24,35 +27,59 @@ public sealed class LiquidEmailRenderer(IEmailTemplateSource? source = null) : I
         return await RenderAsync(template, model, cancellationToken);
     }
 
-    public async Task<TemplateRenderResult> RenderAsync(EmailTemplate template, IReadOnlyDictionary<string, string> model,
+    public async Task<TemplateRenderResult> RenderAsync(EmailTemplate template, IReadOnlyDictionary<string, object?> model,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(template.Subject);
-        var subject = await RenderPartAsync(template.Subject, null);
-        var html = await RenderPartAsync(template.HtmlBody, HtmlEncoder.Default);
-        var text = await RenderPartAsync(template.TextBody, null);
-        return RenderedEmail.Create(subject!, html, text);
+        var converted = ModelConverter.Convert(model, out var hasSensitive);
+        var parts = new[] { Parse(template.Subject, null), Parse(template.HtmlBody, HtmlEncoder.Default), Parse(template.TextBody, null) };
 
-        async Task<string?> RenderPartAsync(string? content, TextEncoder? encoder)
+        // The content to send reveals secrets. The copy to store is rendered again with the placeholder in their place.
+        string?[] real;
+        using (SensitiveRendering.Reveal())
+            real = await RenderPartsAsync(parts, converted, cancellationToken);
+        RedactedContent? redacted = null;
+        if (hasSensitive)
+        {
+            var hidden = await RenderPartsAsync(parts, converted, cancellationToken);
+            redacted = new RedactedContent(hidden[0]!, hidden[1], hidden[2]);
+        }
+
+        return RenderedEmail.Create(real[0]!, real[1], real[2], redacted);
+    }
+
+    private (IFluidTemplate Template, TextEncoder? Encoder)? Parse(string? content, TextEncoder? encoder)
+    {
+        if (content is null) return null;
+        return parser.TryParse(content, out var parsed, out var parseError)
+            ? (parsed, encoder)
+            : throw new ArgumentException($"Invalid template: {parseError}");
+    }
+
+    private async Task<string?[]> RenderPartsAsync((IFluidTemplate Template, TextEncoder? Encoder)?[] parts,
+        Dictionary<string, object?> model, CancellationToken cancellationToken)
+    {
+        var results = new string?[parts.Length];
+        for (var index = 0; index < parts.Length; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (content is null) return null;
-            if (!parser.TryParse(content, out var parsed, out var parseError))
-                throw new ArgumentException($"Invalid template: {parseError}");
+            if (parts[index] is not var (template, encoder)) continue;
             var context = new TemplateContext(options);
-            foreach (var entry in model) context.SetValue(entry.Key, entry.Value);
+            foreach (var entry in model) context.SetValue(entry.Key, entry.Value!);
             try
             {
-                var result = encoder is null ? await parsed.RenderAsync(context) : await parsed.RenderAsync(context, encoder);
-                cancellationToken.ThrowIfCancellationRequested();
-                return result;
+                results[index] = encoder is null ? await template.RenderAsync(context) : await template.RenderAsync(context, encoder);
             }
             catch (Exception error) when (error is InvalidOperationException or FluidException)
             {
                 throw new ArgumentException($"Could not render template: {error.Message}", error);
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
         }
+
+        return results;
     }
 }
