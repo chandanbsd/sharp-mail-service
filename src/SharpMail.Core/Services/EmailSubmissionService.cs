@@ -1,8 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using SharpMail.Core.Exceptions;
 using SharpMail.Core.Models;
+using SharpMail.Core.Options;
 using SharpMail.Core.Services.Interfaces;
 using SharpMail.Data;
 using SharpMail.Data.Entities;
@@ -15,7 +16,7 @@ internal sealed class EmailSubmissionService(
     IEmailAuditStore dataContext,
     IEmailSender sender,
     TimeProvider clock,
-    IConfiguration? configuration = null) : IEmailSubmissionService
+    IOptions<SharpMailOptions> options) : IEmailSubmissionService
 {
     public Guid NewAttemptId() => Guid.CreateVersion7();
 
@@ -28,7 +29,7 @@ internal sealed class EmailSubmissionService(
         EmailMessageInput outgoing;
         try
         {
-            outgoing = await RecipientWhitelist.ApplyAsync(configuration, message, cancellationToken);
+            outgoing = await RecipientWhitelist.ApplyAsync(options.Value.RecipientWhitelist, message, cancellationToken);
         }
         catch (RecipientWhitelistException)
         {

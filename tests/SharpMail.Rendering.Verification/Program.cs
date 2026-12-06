@@ -129,7 +129,7 @@ try
     sender.SetupGet(x => x.Transport).Returns("verification");
     sender.Setup(x => x.SubmitAsync(It.IsAny<Guid>(), It.IsAny<EmailMessageInput>(), It.IsAny<CancellationToken>()))
         .ReturnsAsync(new EmailSendResult(true));
-    var services = new ServiceCollection().AddSharpMail<UnusedSender>();
+    var services = new ServiceCollection().AddSharpMail<UnusedSender>(options => options.RecipientWhitelist.Mode = SharpMail.Core.Options.WhitelistMode.Off);
     services.AddSingleton(audit.Object).AddSingleton(sender.Object);
     await using var provider = services.BuildServiceProvider();
     await using var submissionScope = provider.CreateAsyncScope();

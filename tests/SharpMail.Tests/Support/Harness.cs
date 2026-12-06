@@ -1,5 +1,7 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SharpMail.Core.Extensions;
+using SharpMail.Core.Options;
 using SharpMail.Core.Services.Interfaces;
 using SharpMail.Data.Interfaces;
 
@@ -10,9 +12,11 @@ internal sealed class Harness : IAsyncDisposable
     private readonly ServiceProvider provider;
     private readonly AsyncServiceScope scope;
 
-    public Harness()
+    public Harness(Action<SharpMailOptions>? configure = null, IConfiguration? configuration = null)
     {
-        var services = new ServiceCollection().AddSharpMail<ScriptedSender>();
+        var services = new ServiceCollection();
+        if (configuration is not null) services.AddSingleton(configuration);
+        services.AddSharpMail<ScriptedSender>(configure ?? (options => options.RecipientWhitelist.Mode = WhitelistMode.Off));
         services.AddSingleton(Sender).AddSingleton<IEmailSender>(Sender).AddSingleton<IEmailAuditStore>(Store);
         provider = services.BuildServiceProvider();
         scope = provider.CreateAsyncScope();
@@ -25,6 +29,15 @@ internal sealed class Harness : IAsyncDisposable
     public IEmailSubmissionService Submission => scope.ServiceProvider.GetRequiredService<IEmailSubmissionService>();
 
     public IEmailAuditService Audit => scope.ServiceProvider.GetRequiredService<IEmailAuditService>();
+
+    public IServiceProvider Services => scope.ServiceProvider;
+
+    public static IConfiguration Json(params string[] documents)
+    {
+        var builder = new ConfigurationBuilder();
+        foreach (var document in documents) builder.AddJsonStream(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document)));
+        return builder.Build();
+    }
 
     public async ValueTask DisposeAsync()
     {

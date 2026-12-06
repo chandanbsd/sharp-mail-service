@@ -1,10 +1,6 @@
 namespace SharpMail.Core.Exceptions;
 
-public sealed class RecipientWhitelistException : InvalidOperationException
-{
-    public RecipientWhitelistException()
-        : base("SharpMail:RecipientWhitelist must contain at least one valid email address when enabled.") { }
-
-    internal RecipientWhitelistException(string message, Exception? inner = null)
-        : base(message, inner) { }
-}
+/// <summary>The whitelist header could not be rendered, so the message was not sent.</summary>
+public sealed class RecipientWhitelistException(
+    string message,
+    Exception? inner = null) : InvalidOperationException(message, inner);
