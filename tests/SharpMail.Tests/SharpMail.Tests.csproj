@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/SharpMail.Core/SharpMail.Core.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Renderer.Liquid/SharpMail.Renderer.Liquid.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Renderer.Razor/SharpMail.Renderer.Razor.csproj" />
+    <ProjectReference Include="../SharpMail.Rendering.Templates/SharpMail.Rendering.Templates.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/SharpMail.Store.AzureSqlServer/SharpMail.Store.AzureSqlServer.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Store.AzureBlobStorage/SharpMail.Store.AzureBlobStorage.csproj" />
+    <ProjectReference Include="../../src/SharpMail.Store.AzureCosmosDb/SharpMail.Store.AzureCosmosDb.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+</Project>

@@ -22,8 +22,8 @@ internal sealed class EmailStateListener(ServiceBusProcessor processor, ILogger<
     private Task ReceiveAsync(ProcessMessageEventArgs args)
     {
         var state = args.Message.Body.ToObjectFromJson<EmailStateEvent>();
-        if (state?.RecipientIndex is int index)
-            logger.LogInformation("Email {AttemptId} {State} for {Role}[{Index}]", state.AttemptId, state.State, state.RecipientRole, index);
+        if (state?.RecipientAddress is { } address)
+            logger.LogInformation("Email {AttemptId} {State} for {Address}", state.AttemptId, state.State, address);
         else if (state is not null)
             logger.LogInformation("Email {AttemptId} {State}", state.AttemptId, state.State);
         return Task.CompletedTask;

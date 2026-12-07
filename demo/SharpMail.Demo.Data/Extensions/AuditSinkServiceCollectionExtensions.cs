@@ -5,11 +5,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using SharpMail.Context.AzureBlobStorage.Extensions;
-using SharpMail.Context.AzureCosmosDb.Extensions;
-using SharpMail.Context.AzureSqlServer;
-using SharpMail.Context.AzureSqlServer.Extensions;
 using SharpMail.Demo.Data.EmailAudit;
+using SharpMail.Store.AzureBlobStorage.Extensions;
+using SharpMail.Store.AzureCosmosDb.Extensions;
+using SharpMail.Store.AzureSqlServer;
+using SharpMail.Store.AzureSqlServer.Extensions;
 
 namespace SharpMail.Demo.Data.Extensions;
 

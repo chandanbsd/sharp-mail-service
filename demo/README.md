@@ -72,8 +72,7 @@ delivery_callback=$(jq -n --arg attemptId "$attempt_id" --arg occurredAtUtc "$(d
   attemptId: $attemptId,
   notification: {
     eventId: "receipt-delivered-1",
-    recipientRole: "To",
-    recipientIndex: 0,
+    recipientAddress: "customer@demo.invalid",
     kind: "Delivered",
     occurredAtUtc: $occurredAtUtc
   }
@@ -83,9 +82,9 @@ curl -fsS "$api_url/delivery-events" \
 curl -fsS "$api_url/attempts/$attempt_id" | jq .
 ```
 
-The event is simulated because Mailpit captures SMTP locally. In an application, authenticate the provider callback and map its payload to `DeliveryNotificationInput`. Use the echoed attempt ID when available. Later callbacks can also identify the attempt by `transport` and `providerMessageId`. Role and zero-based index identify the recipient in the original `To`, `Cc`, or `Bcc` list. Replaying the same callback returns `appended: false`. An unresolved attempt returns HTTP 422 so the caller can retain the callback for reconciliation.
+The event is simulated because Mailpit captures SMTP locally. In an application, authenticate the provider callback and map its payload to `DeliveryNotificationInput`. Use the echoed attempt ID when available. Later callbacks can also identify the attempt by `transport` and `providerMessageId`. The recipient address identifies who the report is about and must be one of the attempt's stored `To`, `Cc` or `Bcc` addresses. A `Delivered` report also resolves a `Pending` or `Unknown` attempt as `Accepted`. Replaying the same callback returns `appended: false`. An unresolved attempt returns HTTP 422 so the caller can retain the callback for reconciliation.
 
-The GET response returns the original finalized message, the SMTP outcome, and the recipient event history. If SMTP rejected the message, the persisted outcome is `Failed`. If the completion write failed after contacting SMTP, the PUT returns HTTP 503 with `outcomePersisted: false`. Use the attempt ID to reconcile the observed outcome with the stored record before resending.
+The GET response returns the original finalized message, the SMTP outcome, and the recipient event history. If SMTP rejected the message, the persisted outcome is `Failed`. If the sender threw or timed out, the outcome is `Unknown` until a delivery event or a host resolves it. If the completion write failed after contacting SMTP, the PUT returns HTTP 503 with `outcomePersisted: false`. Use the attempt ID to reconcile the observed outcome with the stored record before resending.
 
 ## Verify all three sinks
 

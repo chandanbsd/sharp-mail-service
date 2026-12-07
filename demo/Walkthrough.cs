@@ -63,9 +63,10 @@ internal sealed class Walkthrough(
             Cc: [new("accounts@demo.invalid")],
             Bcc: [new("archive@demo.invalid")],
             ReplyTo: new("support@demo.invalid", "Store Support"),
-            Content: receiptContent);
+            Content: receiptContent).Normalize();
 
         await VerifyReceiptAsync(receiptMessage);
+        await VerifyRedactionAsync(receiptMessage);
         await VerifySmtpRejectionAsync(receiptMessage);
         await VerifyConcurrentSubmissionsAsync(receiptMessage);
     }
@@ -93,13 +94,13 @@ internal sealed class Walkthrough(
         await VerifyDeliveryCallbackAsync(new
         {
             attemptId,
-            notification = new DeliveryNotificationInput("receipt-delivered", "To", 0, DeliveryKind.Delivered, occurredAtUtc)
+            notification = new DeliveryNotificationInput("receipt-delivered", "customer@demo.invalid", DeliveryKind.Delivered, occurredAtUtc)
         });
         await VerifyDeliveryCallbackAsync(new
         {
             submission.Attempt.Transport,
             submission.Attempt.ProviderMessageId,
-            notification = new DeliveryNotificationInput("receipt-bounced", "Cc", 0, DeliveryKind.Bounced, occurredAtUtc)
+            notification = new DeliveryNotificationInput("receipt-bounced", "accounts@demo.invalid", DeliveryKind.Bounced, occurredAtUtc)
         });
 
         var audit = await GetAuditAsync(attemptId);
@@ -107,8 +108,8 @@ internal sealed class Walkthrough(
             "The audit must retain the complete finalized envelope and both bodies.");
         Require(audit.Attempt.AcceptedBySdkAtUtc.HasValue, "Expected an SMTP acceptance timestamp.");
         Require(audit.DeliveryEvents.Count == 2 &&
-            audit.DeliveryEvents.Any(delivery => delivery.Notification is { RecipientRole: "To", Kind: DeliveryKind.Delivered }) &&
-            audit.DeliveryEvents.Any(delivery => delivery.Notification is { RecipientRole: "Cc", Kind: DeliveryKind.Bounced }),
+            audit.DeliveryEvents.Any(delivery => delivery.Notification is { RecipientAddress: "customer@demo.invalid", Kind: DeliveryKind.Delivered }) &&
+            audit.DeliveryEvents.Any(delivery => delivery.Notification is { RecipientAddress: "accounts@demo.invalid", Kind: DeliveryKind.Bounced }),
             "Expected two distinct recipient delivery events.");
         await VerifySingleCaptureAsync(attemptId);
         Console.WriteLine($"{new Uri(apiClient.BaseAddress!, AttemptPath(attemptId))} accepted once with two recipient events");
@@ -123,6 +124,37 @@ internal sealed class Walkthrough(
         using var retryResponse = await apiClient.PostAsJsonAsync("/delivery-events", callback, AuditJson.Options);
         Require((await ReadAsync<JsonObject>(retryResponse))["appended"]?.GetValue<bool>() == false,
             "Expected the repeated callback to reuse the original event.");
+    }
+
+    private async Task VerifyRedactionAsync(EmailMessageInput receiptMessage)
+    {
+        const string code = "482913";
+        using var previewResponse = await apiClient.PostAsJsonAsync("/preview", new
+        {
+            templateKey = "account/password-reset",
+            model = new { customer_name = "Pat", reset_link = "https://shop.demo.invalid/reset?t=s3cr3t-token", one_time_code = code },
+            sensitiveKeys = new[] { "reset_link", "one_time_code" }
+        });
+        var content = await ReadAsync<TemplateRenderResult>(previewResponse);
+        Require(content.TextBody?.Contains(code) == true && content.Redacted?.TextBody?.Contains("[REDACTED]") == true &&
+            content.Redacted.TextBody.Contains(code) == false, "Expected the preview to hold the secret and a redacted copy.");
+
+        var attemptId = await AllocateAttemptIdAsync();
+        using var response = await SubmitAsync(attemptId, receiptMessage with { Content = content });
+        var submission = await ReadAsync<EmailSubmissionResult>(response);
+        Require(submission.Attempt.Status == SubmissionStatus.Accepted && submission.OutcomePersisted, "Expected the reset email to be accepted.");
+        var audit = await GetAuditAsync(attemptId);
+        var stored = AuditJson.Write(audit.Attempt.Message);
+        Require(!stored.Contains(code) && !stored.Contains("s3cr3t-token") && stored.Contains("[REDACTED]"),
+            "The stored copy must hold the placeholder and no secret.");
+
+        var searchQuery = Uri.EscapeDataString($"message-id:{attemptId:D}@sharpmail.invalid");
+        using var inboxResponse = await inboxClient.GetAsync($"/api/v1/search?query={searchQuery}");
+        var captured = await ReadAsync<JsonObject>(inboxResponse);
+        var messageId = captured["messages"]![0]!["ID"]!.GetValue<string>();
+        var body = await inboxClient.GetStringAsync($"/api/v1/message/{messageId}");
+        Require(body.Contains(code) && body.Contains("s3cr3t-token"), "The recipient must receive the real secret.");
+        Console.WriteLine($"{new Uri(apiClient.BaseAddress!, AttemptPath(attemptId))} delivered the secret and stored only a placeholder");
     }
 
     private async Task VerifySmtpRejectionAsync(EmailMessageInput receiptMessage)

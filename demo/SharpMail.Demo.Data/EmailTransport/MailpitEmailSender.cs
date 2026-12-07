@@ -29,11 +29,22 @@ internal sealed class MailpitEmailSender(
         }
 
         smtpMessage.Subject = finalizedMessage.Content.Subject;
-        smtpMessage.Body = new BodyBuilder
+        var body = new BodyBuilder
         {
             HtmlBody = finalizedMessage.Content.HtmlBody,
             TextBody = finalizedMessage.Content.TextBody
-        }.ToMessageBody();
+        };
+        foreach (var attachment in finalizedMessage.Attachments)
+        {
+            var contentType = MimeKit.ContentType.Parse(attachment.ContentType);
+            if (attachment.ContentId is { } contentId)
+                body.LinkedResources.Add(attachment.FileName, attachment.Content!, contentType).ContentId = contentId;
+            else
+                body.Attachments.Add(attachment.FileName, attachment.Content!, contentType);
+        }
+
+        smtpMessage.Body = body.ToMessageBody();
+        foreach (var header in finalizedMessage.Headers) smtpMessage.Headers.Add(header.Name, header.Value);
 
         // Echo the attempt ID as transport metadata so a callback can identify the original send.
         var messageId = $"{attemptId:D}@sharpmail.invalid";
@@ -41,8 +52,16 @@ internal sealed class MailpitEmailSender(
         smtpMessage.Headers.Add("X-SharpMail-Attempt", attemptId.ToString("D"));
 
         using var smtpClient = new SmtpClient();
-        await smtpClient.ConnectAsync(smtpEndpoint.Host, smtpEndpoint.Port, SecureSocketOptions.None, cancellationToken);
-        await smtpClient.SendAsync(new SendRequest(smtpMessage), cancellationToken);
+        try
+        {
+            await smtpClient.ConnectAsync(smtpEndpoint.Host, smtpEndpoint.Port, SecureSocketOptions.None, cancellationToken);
+            await smtpClient.SendAsync(new SendRequest(smtpMessage), cancellationToken);
+        }
+        catch (SmtpCommandException error) when ((int)error.StatusCode >= 500)
+        {
+            // A permanent SMTP refusal is an explicit rejection. Timeouts and dropped connections stay unknown.
+            return new EmailSendResult(Accepted: false, FailureCode: $"smtp-{(int)error.StatusCode}");
+        }
 
         // SMTP acceptance completes submission. Delivery or bounce events arrive independently.
         return new EmailSendResult(Accepted: true, ProviderMessageId: messageId);

@@ -1,5 +1,3 @@
-using SharpMail.Rendering.Verification;
-
 using System.Net;
 using System.Text.Json;
 using Azure;
@@ -20,6 +18,7 @@ using SharpMail.Renderer.Liquid.Extensions;
 using SharpMail.Renderer.Liquid.Services;
 using SharpMail.Renderer.Razor.Extensions;
 using SharpMail.Renderer.Razor.Services;
+using SharpMail.Rendering.Verification;
 using SharpMail.Templates;
 using SharpMail.Templates.AzureBlobStorage.Services;
 using SharpMail.Templates.AzureCosmosDb.Services;
@@ -32,7 +31,7 @@ Directory.CreateDirectory(Path.Combine(directory, "receipt"));
 try
 {
     var template = new EmailTemplate("Receipt for {{ name }}", "<p>Hello {{ name }}</p>", "Hello {{ name }}");
-    var model = new Dictionary<string, string> { ["name"] = "Alice & <Bob>" };
+    var model = new Dictionary<string, object?> { ["name"] = "Alice & <Bob>" };
     await File.WriteAllTextAsync(Path.Combine(directory, "receipt/subject.liquid"), template.Subject);
     await File.WriteAllTextAsync(Path.Combine(directory, "receipt/body.html.liquid"), template.HtmlBody);
     await File.WriteAllTextAsync(Path.Combine(directory, "receipt/body.txt.liquid"), template.TextBody);
@@ -54,7 +53,7 @@ try
     await Throws<ArgumentException>(() => liquid.RenderAsync(template with { TextBody = "{% for i in (1..200000) %}{{ i }}{% endfor %}" }, model));
     await Task.WhenAll(Enumerable.Range(0, 20).Select(async i =>
     {
-        var concurrent = await liquid.RenderAsync(template, new Dictionary<string, string> { ["name"] = i.ToString() });
+        var concurrent = await liquid.RenderAsync(template, new Dictionary<string, object?> { ["name"] = i.ToString() });
         Check(concurrent.Subject == $"Receipt for {i}", "Isolated render models");
     }));
     await Throws<OperationCanceledException>(() => liquid.RenderAsync("receipt", model, new CancellationToken(true)));
@@ -123,14 +122,14 @@ try
     await Throws<OperationCanceledException>(() => razor.RenderAsync("receipt", model, new CancellationToken(true)));
 
     // Submission requires neither renderer nor source registration.
-    var audit = new Mock<IEmailAuditDataContext>();
+    var audit = new Mock<IEmailAuditStore>();
     audit.Setup(x => x.TryCreateAsync(It.IsAny<EmailAttempt>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-    audit.Setup(x => x.CompleteAsync(It.IsAny<EmailAttempt>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+    audit.Setup(x => x.CompleteAsync(It.IsAny<EmailAttempt>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
     var sender = new Mock<IEmailSender>();
     sender.SetupGet(x => x.Transport).Returns("verification");
     sender.Setup(x => x.SubmitAsync(It.IsAny<Guid>(), It.IsAny<EmailMessageInput>(), It.IsAny<CancellationToken>()))
         .ReturnsAsync(new EmailSendResult(true));
-    var services = new ServiceCollection().AddSharpMail<UnusedSender>();
+    var services = new ServiceCollection().AddSharpMail<UnusedSender>(options => options.RecipientWhitelist.Mode = SharpMail.Core.Options.WhitelistMode.Off);
     services.AddSingleton(audit.Object).AddSingleton(sender.Object);
     await using var provider = services.BuildServiceProvider();
     await using var submissionScope = provider.CreateAsyncScope();
@@ -140,7 +139,7 @@ try
         var message = new EmailMessageInput(new("sender@example.com"), [new("reader@example.com")], [], [], null, content);
         var result = await submission.SubmitAsync(submission.NewAttemptId(), null, message, CancellationToken.None);
         Check(result.OutcomePersisted, "Final content submitted");
-        sender.Verify(x => x.SubmitAsync(It.IsAny<Guid>(), message, It.IsAny<CancellationToken>()), Times.Once);
+        sender.Verify(x => x.SubmitAsync(It.IsAny<Guid>(), It.Is<EmailMessageInput>(m => m.Content == content && m.To.Length == 1), It.IsAny<CancellationToken>()), Times.Once);
     }
     Console.WriteLine("Rendering verification passed: files, SQL, Blob/Cosmos SDK contracts, Liquid, compiled Razor, final-content submission.");
 }
