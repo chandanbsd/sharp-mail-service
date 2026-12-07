@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Azure Blob Storage audit store for SharpMail.</Description>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SharpMail.Data/SharpMail.Data.csproj" />
     <PackageReference Include="Azure.Storage.Blobs" Version="12.30.2" />

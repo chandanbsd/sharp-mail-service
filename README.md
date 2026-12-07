@@ -1,58 +1,144 @@
 # SharpMail
 
-SharpMail records the finalized message before invoking an application's mailer and lets support retrieve the exact attempt later. An attempt includes the sender, reply-to, ordered To/Cc/Bcc lists, subject, both supplied bodies, correlation ID, UTC timestamps, SDK outcome, and recipient delivery history. The [architecture guide](baseline/docs/architecture/README.md) explains the lifecycle.
+SharpMail records the finalized message before your application's mailer sends it, so support can retrieve the exact attempt later. An attempt holds the sender, recipients, subject, both bodies, attachments, headers, a correlation ID, UTC timestamps, the send outcome and each recipient's delivery history. SharpMail does not send mail itself. You supply a small adapter around your provider's SDK.
 
-## Library structure
+It targets .NET 10 and .NET 11 and is MIT licensed. The [architecture guide](https://github.com/chandanbsd/sharp-mail-service/blob/main/baseline/docs/architecture/README.md) explains the lifecycle, and the [changelog](https://github.com/chandanbsd/sharp-mail-service/blob/main/CHANGELOG.md) lists what changed.
 
-| Package | Responsibility |
+## Packages
+
+| Package | Use it for |
 |---|---|
-| SharpMail.Data | Message and audit records, delivery identity, serialization, and the storage contract. |
-| SharpMail.Core | Submission, lookup, delivery recording, and host-facing sender and renderer interfaces. Depends on Data. |
-| SharpMail.Store.AzureBlobStorage | Azure Blob Storage persistence. Depends on Data. |
-| SharpMail.Store.AzureCosmosDb | Cosmos DB persistence. Depends on Data. |
-| SharpMail.Store.AzureSqlServer | EF Core context, migrations, and Azure SQL persistence. Depends on Data. |
-| SharpMail.Renderer.Liquid | Liquid rendering and template registration. Implements the Core renderer interface. |
+| SharpMail.Core | Submission, lookup, delivery recording, the recipient whitelist and redaction. Every host needs it. |
+| SharpMail.Data | Message and audit records and the storage contract. Pulled in by the others. |
+| SharpMail.Store.AzureSqlServer | Store attempts in SQL Server or Azure SQL, with EF Core migrations. |
+| SharpMail.Store.AzureBlobStorage | Store attempts in Azure Blob Storage. |
+| SharpMail.Store.AzureCosmosDb | Store attempts in Azure Cosmos DB. |
+| SharpMail.Templates | The template renderer interface, template keys and the source contract. |
+| SharpMail.Renderer.Liquid | Render Liquid templates. |
+| SharpMail.Renderer.Razor | Render compiled Razor views. |
+| SharpMail.Templates.Files | Read Liquid templates from files. |
+| SharpMail.Templates.Sql | Read Liquid templates from SQL Server. |
+| SharpMail.Templates.AzureBlobStorage | Read Liquid templates from Azure Blob Storage. |
+| SharpMail.Templates.AzureCosmosDb | Read Liquid templates from Azure Cosmos DB. |
 
-Name operation inputs with an `Input` suffix and returned models with a `Result` suffix. For example, `EmailSendResult` reports what the SDK adapter observed, and `EmailSubmissionResult` includes the audited submission and its persistence status. Storage units live in `Entities` namespaces. Blob payloads use the shared audit entities directly. SQL maps table entities, and Cosmos wraps the shared payloads in documents carrying the item and partition keys.
+Pick exactly one store. Registering a second one throws. Templates are optional: you can submit content you rendered yourself.
 
-Place each primary constructor parameter on its own line, starting on the line after the opening parenthesis. Use one named type per file and match its namespace to its project and folder. The build enforces C# style through SDK analyzers, EditorConfig, and the one-type-per-file analyzer. Run `dotnet format --verify-no-changes` to check formatting.
+## Quick start
 
-## What is an attempt?
+Reference `SharpMail.Core` and one store. Implement `IEmailSender` around your provider and register it.
 
-An attempt is one intentional submission of a finalized email to the mailer. SharpMail allocates an attempt ID so a support ticket can point to that exact message, even if submission fails. Calling submit again with the same ID and content returns the recorded result. Deliberately sending another copy uses a new ID. Both copies can share the application's correlation ID, such as an order number. Later delivery or bounce events belong to the original submission.
+```csharp
+public sealed class MyProviderSender(MyProviderClient client) : IEmailSender
+{
+    // Scope the name to the provider account. Delivery lookups use it with the provider's message ID.
+    public string Transport => "myprovider/prod";
 
-Inject `IEmailSubmissionService` to allocate an ID and submit, and `IEmailAuditService` to retrieve the record or append delivery events. Both live under `SharpMail.Core.Services.Interfaces`, alongside the sender and renderer interfaces. Storage providers implement `SharpMail.Data.Interfaces.IEmailAuditStore`. Custom exceptions live in `SharpMail.Core.Exceptions`, data contracts in the owning project's `Models` namespace, and DI extension methods in each package's `Extensions` namespace.
+    public async Task<EmailSendResult> SubmitAsync(Guid attemptId, EmailMessageInput message, CancellationToken token)
+    {
+        var response = await client.SendAsync(/* map message */, token);
+        // Return Accepted: false only when the provider explicitly rejected the message.
+        // Throw when the outcome is uncertain, such as a timeout. SharpMail then records Unknown.
+        return new EmailSendResult(response.Ok, response.MessageId, response.Ok ? null : response.Code);
+    }
+}
 
-## Run the end-to-end demo
-
-The [demo guide](demo/README.md) follows an order receipt through an ASP.NET Core Web API controller, the business workflow, and one of the three SharpMail audit sinks. It includes runnable HTTP requests and a walkthrough that verifies the same behavior against Azure SQL, Azure Blob Storage, and Cosmos DB.
-
-Run the demo from the repository root with .NET SDK 11, Aspire CLI 17, and Podman running.
-
-```sh
-ASPIRE_CONTAINER_RUNTIME=podman aspire run
+services.AddSharpMail<MyProviderSender>();
+services.AddSqlEmailAudit(connectionString);   // or AddBlobEmailAudit(container) / AddCosmosEmailAudit(container)
 ```
 
-Once the three APIs are ready, run `dotnet run demo/Walkthrough.cs --` from another terminal.
+Then submit through `IEmailSubmissionService`.
 
-## Integrate in a host
+```csharp
+var attemptId = submission.NewAttemptId();      // quote this ID in a support ticket
+var result = await submission.SubmitAsync(attemptId, correlationId: "order-1042", message, token);
+```
 
-Reference the core library and one context package. Implement `IEmailSender` using your SDK, assign a transport name scoped to the provider account, then register it with `AddSharpMail<TSender>()`. The adapter receives the attempt ID and finalized message. Return an `EmailSendResult` and, if available, a provider message ID. The optional Liquid package provides `AddLiquidEmailTemplates(rootDirectory)`; any renderer that produces `TemplateRenderResult` can feed the same submission service.
+Submitting the same ID with the same content returns the recorded result, so a retry never sends twice. Changed content under the same ID is a conflict. To deliberately send another copy, use a new ID. Look an attempt up with `IEmailAuditService.GetAsync(attemptId)`.
 
-| Store registration | Host provisioning |
+## Configuration
+
+SharpMail reads the `SharpMail` configuration section, or you can set options in code with `AddSharpMail<TSender>(o => ...)`. Unknown keys fail startup, so a typo cannot silently turn a safety setting off.
+
+```json
+{
+  "SharpMail": {
+    "RecipientWhitelist": { "Mode": "Redirect", "Addresses": ["qa@example.com", "team@example.com"] },
+    "MaxRecipients": 100,
+    "MaxMessageBytes": 10485760,
+    "FingerprintKey": "a secret of at least 16 characters, from your secret store"
+  }
+}
+```
+
+- **`RecipientWhitelist:Mode` is required.** `Off` sends to the real recipients. `Redirect` sends every message only to `Addresses` and adds a header showing who it was meant for. Use `Redirect` in every non-production environment. There is no default, so a missing setting stops the host at startup instead of mailing real customers.
+- **`Addresses` is an array.** In environment variables write one key per address, such as `SharpMail__RecipientWhitelist__Addresses__0` and `SharpMail__RecipientWhitelist__Addresses__1`. Configuration sources merge arrays by position, so an override should set every index it means to replace, and a shorter override leaves the later entries of the base list in place.
+- **`MaxMessageBytes`** limits bodies, headers and attachments together. The default is 10 MB, and every store holds a message of that size.
+- **`FingerprintKey`** is required to send messages that contain redacted secrets (see below).
+
+## Outcomes and resolving uncertain sends
+
+| Status | Meaning |
 |---|---|
-| AddSqlEmailAudit(connectionString) | Apply the included EF Core migrations using EmailAuditContext. The package uses an independent context with ambient enlistment disabled. |
-| AddBlobEmailAudit(containerClient) | Supply an existing blob container. Snapshot, outcome, event and provider-ID lookup blobs have distinct keys. |
-| AddCosmosEmailAudit(container) | Supply an existing container partitioned by /attemptId. Events and the attempt share a partition. The serialized attempt must fit the Cosmos item limit. |
+| Pending | Recorded, send not finished. |
+| Accepted | The provider accepted the message. |
+| Failed | The provider explicitly rejected it. |
+| Unknown | The send threw, timed out or was cancelled, so the provider may or may not have it. |
 
-The demo provisions the resources on startup. The SQL provider stores the complete versioned attempt as JSON in an EF-mapped row, with indexed transport and provider ID and separately keyed delivery rows. Recipient role and position identify the original recipient even when an address occurs more than once. All named audit volumes persist across normal Aspire stops. SharpMail sets no expiry and exposes no delete API.
+SharpMail never resends. Find attempts left Pending or Unknown with `SearchAsync`, check your provider, then settle one with `IEmailAuditService.ResolveAsync(attemptId, status, reason)`. A `Delivered` report from the provider also settles an attempt as Accepted.
 
-## Submission semantics
+Record provider callbacks with `RecordAsync`, identifying the attempt by its ID or by transport and provider message ID. Events are kept per recipient address (Delivered, Bounced, Complained, Suppressed, Opened and others) and repeated notifications are ignored.
 
-- A storage error before the initial commit prevents the adapter call. An uncertain write can leave a Pending record. Reuse the same attempt ID for inspection.
-- An exact repeat returns the recorded attempt. Equality includes sender and display names, reply-to, ordered recipient lists, subject, and both bodies. A changed correlation ID alone leaves the original correlation ID intact. Changed message values return a conflict.
-- A successful call records Accepted and its UTC acceptance time. An exception or SDK rejection records Failed and a diagnostic code. A timeout can still leave the remote outcome uncertain.
-- If the completion write fails, the caller receives the observed SDK outcome with `OutcomePersisted=false`; the demo returns HTTP 503. A later lookup may still be Pending. An intentional resend requires a new attempt ID. SharpMail performs no automatic resubmission.
-- An authenticated host callback can supply a delivery event independently of SDK completion. A stable event ID and recipient position deduplicate repeat notifications. Use the echoed attempt ID for early callbacks; provider-ID lookup becomes available when the mapping has been stored.
+## Redacting secrets
 
-Build the solution with `dotnet build`. The six library projects under `src` produce NuGet packages with `dotnet pack -c Release`. The demo API and Aspire AppHost consume these projects directly.
+Password reset links and one-time codes should reach the recipient but not sit in your audit store. Mark them when you build the template model:
+
+```csharp
+var model = new Dictionary<string, object?>
+{
+    ["customer_name"] = "Pat",
+    ["reset_link"] = Sensitive.Value(link),
+    ["one_time_code"] = Sensitive.Value(code)
+};
+var content = await renderer.RenderAsync("account/password-reset", model, token);
+```
+
+The renderer produces two versions: the real content to send and a copy with `[REDACTED]` in place of each marked value, which is what gets stored. Liquid and Razor behave the same. A template can only output a marked value, not compare it or branch on it. Printing or serializing a marked value in your own code gives the placeholder. If you render content yourself, supply both versions in `EmailMessageInput.Content` and `Content.Redacted`. Attachments marked sensitive keep only their name, size and type.
+
+**SharpMail can only redact what you mark.** A secret you do not mark is stored as it is, wherever it appears.
+
+## Searching and removing records
+
+```csharp
+var stale = await audit.SearchAsync(new AttemptQuery(Status: SubmissionStatus.Unknown, CreatedBefore: DateTimeOffset.UtcNow.AddHours(-1)), token);
+await audit.DeleteAsync(attemptId, token);                      // one attempt, with its events and attachments
+await audit.PurgeAsync(DateTimeOffset.UtcNow.AddDays(-90), token); // everything created before a date
+```
+
+Search filters by correlation ID, recipient address, status and creation date, newest first. SharpMail keeps records until you delete them. It never expires them on its own. Blob Storage has no query engine, so a search with only a status or dates reads its date index. Add a correlation ID or recipient to narrow it.
+
+## Templates
+
+Register one renderer and a source.
+
+```csharp
+services.AddFileEmailTemplateSource("EmailTemplates").AddLiquidEmailTemplates();
+// or: services.AddRazorEmailTemplates(typeof(MyViews).Assembly);
+```
+
+Template keys are lowercase letters, digits, hyphens and underscores in slash-separated folders, such as `orders/receipt`, so a key means the same template in every source. Liquid files are `subject.liquid`, `body.html.liquid` and `body.txt.liquid`. Razor views are `/EmailTemplates/{key}/subject.cshtml`, `body.html.cshtml` and `body.txt.cshtml`. If both renderers are registered, inject the one you want, because `ITemplateRenderer` then reports that it is ambiguous. Razor works in web applications and worker hosts.
+
+## Stores
+
+| Registration | Provisioning |
+|---|---|
+| `AddSqlEmailAudit(connectionString, configure?)` | Apply the included EF Core migrations using `EmailAuditContext`. Transient connection failures are retried by default. |
+| `AddBlobEmailAudit(containerClient)` | Supply an existing container. |
+| `AddCosmosEmailAudit(container)` | Supply an existing container partitioned by `/attemptId`. Large attachments are split across items. |
+
+The SQL template source needs its table. The script is `SqlEmailTemplateSource.SqlServerSchema`.
+
+## Demo and development
+
+The [demo guide](https://github.com/chandanbsd/sharp-mail-service/blob/main/demo/README.md) follows an order receipt and a password reset through a Web API, the workflow and all three stores. Run it from a clone with the .NET 11 SDK, the Aspire CLI and Podman: `ASPIRE_CONTAINER_RUNTIME=podman aspire run`, then `dotnet run demo/Walkthrough.cs --`.
+
+Build with `dotnet build SharpMail.slnx`. The tests run against real SQL Server, Azure Blob Storage (Azurite) and Cosmos DB emulators when `SHARPMAIL_TEST_SQL`, `SHARPMAIL_TEST_BLOB` and `SHARPMAIL_TEST_COSMOS` are set, and skip those stores otherwise. CI sets all three. Run them with `dotnet test --project tests/SharpMail.Tests`. `dotnet pack -c Release` builds the twelve packages. Pushing a `v*` tag runs the release workflow, which publishes to nuget.org once a `NUGET_API_KEY` repository secret exists.

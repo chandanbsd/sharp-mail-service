@@ -1,6 +1,6 @@
+using System.Collections.Concurrent;
 using System.Text.Encodings.Web;
 using Fluid;
-using SharpMail.Core.Services.Interfaces;
 using SharpMail.Data.Models;
 using SharpMail.Renderer.Liquid.Rendering;
 using SharpMail.Templates;
@@ -50,12 +50,20 @@ public sealed class LiquidEmailRenderer(
         return RenderedEmail.Create(real[0]!, real[1], real[2], redacted);
     }
 
+    // Parsing is the costly part of rendering a stored template, so parsed templates are kept by their text.
+    // The cache is emptied when it grows large, which only costs a re-parse.
+    private const int MaxCachedTemplates = 512;
+    private readonly ConcurrentDictionary<string, IFluidTemplate> parsed = new();
+
     private (IFluidTemplate Template, TextEncoder? Encoder)? Parse(string? content, TextEncoder? encoder)
     {
         if (content is null) return null;
-        return parser.TryParse(content, out var parsed, out var parseError)
-            ? (parsed, encoder)
-            : throw new ArgumentException($"Invalid template: {parseError}");
+        if (parsed.TryGetValue(content, out var cached)) return (cached, encoder);
+        if (!parser.TryParse(content, out var template, out var parseError))
+            throw new ArgumentException($"Invalid template: {parseError}");
+        if (parsed.Count >= MaxCachedTemplates) parsed.Clear();
+        parsed[content] = template;
+        return (template, encoder);
     }
 
     private async Task<string?[]> RenderPartsAsync((IFluidTemplate Template, TextEncoder? Encoder)?[] parts,
