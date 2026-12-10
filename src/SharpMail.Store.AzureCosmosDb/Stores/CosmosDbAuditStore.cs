@@ -185,7 +185,17 @@ internal sealed class CosmosDbAuditStore(
         QueryAsync<RecipientDeliveryEvent>(new QueryDefinition("SELECT VALUE c.delivery FROM c WHERE IS_DEFINED(c.delivery)"),
             new QueryRequestOptions { PartitionKey = Partition(attemptId) }, token);
 
-    public async Task<IReadOnlyList<Guid>> SearchAsync(AttemptQuery query, CancellationToken token)
+    public async Task<IReadOnlyList<Guid>> SearchAsync(AttemptQuery query, CancellationToken token) =>
+        [.. (await SearchSummariesAsync(query, token)).Select(s => s.AttemptId)];
+
+    // Only the values a summary shows, so a search never downloads bodies or attachments.
+    private const string SummaryProjection = """
+        {"attemptId": c.attemptId, "correlationId": c.attempt.correlationId, "transport": c.attempt.transport,
+         "status": c.attempt.status, "createdAtUtc": c.attempt.createdAtUtc, "completedAtUtc": c.attempt.completedAtUtc,
+         "providerMessageId": c.attempt.providerMessageId, "subject": c.attempt.message.content.subject, "recipients": c.recipients}
+        """;
+
+    public async Task<IReadOnlyList<AttemptSummary>> SearchSummariesAsync(AttemptQuery query, CancellationToken token)
     {
         var filters = new List<string> { "c.id = 'attempt'", "(NOT IS_DEFINED(c.state) OR c.state = 'ready')" };
         var parameters = new Dictionary<string, object>();
@@ -194,10 +204,34 @@ internal sealed class CosmosDbAuditStore(
         if (query.CreatedFrom is { } from) { filters.Add("c.createdAtTicks >= @from"); parameters["@from"] = from.UtcTicks; }
         if (query.CreatedBefore is { } before) { filters.Add("c.createdAtTicks < @before"); parameters["@before"] = before.UtcTicks; }
         if (query.RecipientAddress is { } address) { filters.Add("ARRAY_CONTAINS(c.recipients, @address)"); parameters["@address"] = address; }
-        var definition = new QueryDefinition(
-            $"SELECT TOP {query.Limit} VALUE c.attemptId FROM c WHERE {string.Join(" AND ", filters)} ORDER BY c.createdAtTicks DESC");
-        foreach (var (name, value) in parameters) definition = definition.WithParameter(name, value);
-        return await QueryAsync<Guid>(definition, null, token);
+        if (query.After is { } after)
+        {
+            filters.Add("(c.createdAtTicks < @afterTicks OR (c.createdAtTicks = @afterTicks AND c.attemptId > @afterId))");
+            parameters["@afterTicks"] = after.CreatedAtUtc.UtcTicks;
+            parameters["@afterId"] = after.AttemptId.ToString("D");
+        }
+
+        var where = string.Join(" AND ", filters);
+        var page = await SummariesAsync($"SELECT TOP {query.Limit} VALUE {SummaryProjection} FROM c WHERE {where} ORDER BY c.createdAtTicks DESC", parameters);
+        if (page.Count == query.Limit)
+        {
+            // Ordering by time and ID together needs a composite index. Without one, which attempts of the oldest
+            // instant made the cut is arbitrary, so read all of that instant and order it by ID here.
+            var boundary = page[^1].CreatedAtUtc.UtcTicks;
+            parameters["@boundary"] = boundary;
+            var tied = await SummariesAsync($"SELECT VALUE {SummaryProjection} FROM c WHERE {where} AND c.createdAtTicks = @boundary", parameters);
+            page = [.. page.Where(s => s.CreatedAtUtc.UtcTicks > boundary), .. tied];
+        }
+
+        return [.. page.OrderByDescending(s => s.CreatedAtUtc)
+            .ThenBy(s => s.AttemptId.ToString("D"), StringComparer.Ordinal).Take(query.Limit)];
+
+        Task<IReadOnlyList<AttemptSummary>> SummariesAsync(string text, Dictionary<string, object> values)
+        {
+            var definition = new QueryDefinition(text);
+            foreach (var (name, value) in values) definition = definition.WithParameter(name, value);
+            return QueryAsync<AttemptSummary>(definition, null, token);
+        }
     }
 
     public Task<bool> DeleteAsync(Guid attemptId, CancellationToken token) => DeleteAsync(attemptId, null, token);

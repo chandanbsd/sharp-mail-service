@@ -27,6 +27,9 @@ internal static class StoreEnvironment
 
     public static Task<IEmailAuditStore?> SqlAsync() => Sql.Value;
 
+    /// <summary>The test database's connection string, available once <see cref="SqlAsync"/> has completed.</summary>
+    public static string? SqlConnectionString { get; private set; }
+
     public static Task<IEmailAuditStore?> BlobAsync() => Blob.Value;
 
     public static Task<IEmailAuditStore?> CosmosAsync() => Cosmos.Value;
@@ -44,6 +47,7 @@ internal static class StoreEnvironment
         }
 
         var connectionString = new SqlConnectionStringBuilder(server) { InitialCatalog = database }.ConnectionString;
+        SqlConnectionString = connectionString;
         var services = new ServiceCollection().AddSqlEmailAudit(connectionString);
         var provider = services.BuildServiceProvider();
         await using (var context = await provider.GetRequiredService<IDbContextFactory<EmailAuditContext>>().CreateDbContextAsync())

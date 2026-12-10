@@ -406,4 +406,48 @@ public abstract class AuditStoreContract
         Assert.Single(created, true);
         Assert.Equal(attempt.Message.Content, (await store.FindAsync(attempt.AttemptId, Token))!.Message.Content);
     }
+
+    [Fact]
+    public async Task Search_pages_through_every_match_when_attempts_share_a_timestamp()
+    {
+        var store = await StoreAsync();
+        var key = "page-" + Unique();
+        var instant = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var attempts = Enumerable.Range(0, 7).Select(_ => NewAttempt(correlation: key, createdAt: instant))
+            .Append(NewAttempt(correlation: key, createdAt: instant.AddSeconds(1)))
+            .Append(NewAttempt(correlation: key, createdAt: instant.AddSeconds(-1)))
+            .ToArray();
+        foreach (var attempt in attempts) await store.TryCreateAsync(attempt, Token);
+
+        var seen = new List<AttemptSummary>();
+        var query = new AttemptQuery(key, Limit: 3).Normalize();
+        while (await store.SearchSummariesAsync(query, Token) is { Count: > 0 } page)
+        {
+            seen.AddRange(page);
+            Assert.True(seen.Count <= attempts.Length, "A page repeated earlier results.");
+            query = query with { After = AttemptCursor.From(page[^1]) };
+        }
+
+        Assert.Equal(attempts.Select(a => a.AttemptId).Order(), seen.Select(s => s.AttemptId).Order());
+        Assert.Equal(seen.OrderByDescending(s => s.CreatedAtUtc).Select(s => s.CreatedAtUtc), seen.Select(s => s.CreatedAtUtc));
+    }
+
+    [Fact]
+    public async Task A_search_summary_follows_the_attempt_as_it_changes()
+    {
+        var store = await StoreAsync();
+        var key = "summary-" + Unique();
+        var attempt = NewAttempt(correlation: key, message: Samples.Message() with { Cc = [new("Copy@Example.com")] });
+        await store.TryCreateAsync(attempt, Token);
+        var completed = attempt with
+        {
+            Status = SubmissionStatus.Accepted,
+            ProviderMessageId = "p-" + key,
+            CompletedAtUtc = attempt.CreatedAtUtc.AddSeconds(1)
+        };
+        await store.CompleteAsync(completed, Token);
+
+        var summary = Assert.Single(await store.SearchSummariesAsync(new AttemptQuery(key).Normalize(), Token));
+        Assert.Equivalent(AttemptSummary.From(completed), summary, strict: true);
+    }
 }

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using SharpMail.Core.Services.Interfaces;
 using SharpMail.Data;
 using SharpMail.Data.Entities;
@@ -8,7 +9,8 @@ namespace SharpMail.Core.Services;
 
 internal sealed class EmailAuditService(
     IEmailAuditStore dataContext,
-    TimeProvider clock) : IEmailAuditService
+    TimeProvider clock,
+    ILogger<EmailAuditService> logger) : IEmailAuditService
 {
     public async Task<EmailAuditResult?> GetAsync(Guid id, CancellationToken token)
     {
@@ -34,11 +36,11 @@ internal sealed class EmailAuditService(
         if (attemptId is null)
         {
             attemptId = await dataContext.ResolveProviderAttemptAsync(transport, providerMessageId, token);
-            if (attemptId is null) return DeliveryRecordResult.Unmatched;
+            if (attemptId is null) return Unmatched(transport, providerMessageId, notification);
         }
 
         var attempt = await dataContext.FindAsync(attemptId.Value, token);
-        if (attempt is null) return DeliveryRecordResult.Unmatched;
+        if (attempt is null) return Unmatched(transport, providerMessageId, notification);
         attempt.EnsureSupported();
         var address = notification.RecipientAddress.Trim().ToLowerInvariant();
         if (!attempt.Message.RecipientAddresses().Contains(address))
@@ -54,11 +56,19 @@ internal sealed class EmailAuditService(
             var key = DeliveryIdentity.Key(normalized);
             var events = await dataContext.ReadEventsAsync(attempt.AttemptId, token);
             evidence = events.FirstOrDefault(e => DeliveryIdentity.Key(e.Notification) == key)?.Notification;
-            if (evidence is null) return DeliveryRecordResult.Unmatched;
+            if (evidence is null) return Unmatched(transport, providerMessageId, notification);
         }
         if (evidence.Kind == DeliveryKind.Delivered) await SettleDeliveryAsync(attempt, evidence, token);
 
         return appended ? DeliveryRecordResult.Recorded : DeliveryRecordResult.Duplicate;
+    }
+
+    // SharpMail does not keep reports it cannot match. The host decides whether to replay them.
+    private DeliveryRecordResult Unmatched(string? transport, string? providerMessageId, DeliveryNotificationInput notification)
+    {
+        logger.LogWarning("Unmatched {Kind} report {EventId} for transport {Transport}, provider message {ProviderMessageId}",
+            notification.Kind, notification.EventId, transport, providerMessageId);
+        return DeliveryRecordResult.Unmatched;
     }
 
     private async Task<EmailAttempt> SettleDeliveryAsync(EmailAttempt attempt, DeliveryNotificationInput delivery, CancellationToken token)
@@ -112,9 +122,10 @@ internal sealed class EmailAuditService(
             ResolvedFrom = attempt.Status,
             ResolutionReason = reason
         };
-        return await dataContext.TryResolveAsync(resolved, attempt.Status, token)
-            ? AttemptResolutionResult.Resolved
-            : AttemptResolutionResult.NotResolvable;
+        if (!await dataContext.TryResolveAsync(resolved, attempt.Status, token)) return AttemptResolutionResult.NotResolvable;
+        logger.LogInformation("Attempt {AttemptId} resolved from {PreviousStatus} to {Status} by {Actor}",
+            attemptId, attempt.Status, status, actor);
+        return AttemptResolutionResult.Resolved;
     }
 
     public async Task<IReadOnlyList<AttemptSummary>> SearchAsync(AttemptQuery query, CancellationToken token)
@@ -123,12 +134,29 @@ internal sealed class EmailAuditService(
         return await dataContext.SearchSummariesAsync(query.Normalize(), token);
     }
 
-    public Task<bool> DeleteAsync(Guid attemptId, CancellationToken token) => dataContext.DeleteAsync(attemptId, token);
+    public Task<bool> DeleteAsync(Guid attemptId, CancellationToken token) => DeleteAsync(attemptId, "host", token);
 
-    public Task<int> PurgeAsync(DateTimeOffset olderThan, CancellationToken token)
+    public async Task<bool> DeleteAsync(Guid attemptId, string actor, CancellationToken token)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        // Logged before and after, so an interrupted delete still shows who asked for it.
+        logger.LogInformation("Deletion of attempt {AttemptId} requested by {Actor}", attemptId, actor);
+        var deleted = await dataContext.DeleteAsync(attemptId, token);
+        logger.LogInformation("Deletion of attempt {AttemptId} by {Actor} finished, removed: {Deleted}", attemptId, actor, deleted);
+        return deleted;
+    }
+
+    public Task<int> PurgeAsync(DateTimeOffset olderThan, CancellationToken token) => PurgeAsync(olderThan, "host", token);
+
+    public async Task<int> PurgeAsync(DateTimeOffset olderThan, string actor, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         if (olderThan == default || olderThan > clock.GetUtcNow())
             throw new ArgumentException("Give a time in the past; records created before it are deleted.", nameof(olderThan));
-        return dataContext.PurgeAsync(olderThan.ToUniversalTime(), token);
+        var cutoff = olderThan.ToUniversalTime();
+        logger.LogInformation("Purge of attempts created before {Cutoff:O} requested by {Actor}", cutoff, actor);
+        var removed = await dataContext.PurgeAsync(cutoff, token);
+        logger.LogInformation("Purge of attempts created before {Cutoff:O} by {Actor} removed {Count}", cutoff, actor, removed);
+        return removed;
     }
 }

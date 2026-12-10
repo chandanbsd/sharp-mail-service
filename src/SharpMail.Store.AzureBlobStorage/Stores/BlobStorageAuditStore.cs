@@ -177,6 +177,7 @@ internal sealed class BlobStorageAuditStore(BlobContainerClient container) : IEm
             {
                 var ticks = long.Parse(created, CultureInfo.InvariantCulture);
                 if (ticks < query.CreatedFrom?.UtcTicks || ticks >= query.CreatedBefore?.UtcTicks ||
+                    ticks > query.After?.CreatedAtUtc.UtcTicks ||
                     (query.Status is { } status && blob.Metadata["status"] != status.ToString()) ||
                     (correlation is not null && (!blob.Metadata.TryGetValue("correlation", out var key) || key != correlation))) continue;
             }
@@ -184,6 +185,8 @@ internal sealed class BlobStorageAuditStore(BlobContainerClient container) : IEm
                 (query.CorrelationId is not null && s.CorrelationId != query.CorrelationId) ||
                 (query.Status is not null && s.Status != query.Status) ||
                 s.CreatedAtUtc < query.CreatedFrom || s.CreatedAtUtc >= query.CreatedBefore ||
+                (query.After is { } after && (s.CreatedAtUtc > after.CreatedAtUtc ||
+                    (s.CreatedAtUtc == after.CreatedAtUtc && s.AttemptId.CompareTo(after.AttemptId) <= 0))) ||
                 (query.RecipientAddress is not null && !s.Recipients.Contains(query.RecipientAddress))) continue;
             matches.Add(s);
             if (matches.Count > query.Limit) matches.Remove(matches.Max!);

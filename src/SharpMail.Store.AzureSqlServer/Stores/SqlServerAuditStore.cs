@@ -58,6 +58,27 @@ internal sealed class SqlServerAuditStore(
     public async Task<IReadOnlyList<Guid>> SearchAsync(AttemptQuery query, CancellationToken token)
     {
         await using var db = await contexts.CreateDbContextAsync(token);
+        return await Matching(db, query).Select(a => a.AttemptId).ToListAsync(token);
+    }
+
+    public async Task<IReadOnlyList<AttemptSummary>> SearchSummariesAsync(AttemptQuery query, CancellationToken token)
+    {
+        await using var db = await contexts.CreateDbContextAsync(token);
+        // Rows written before the Summary column fall back to their payload, one at a time.
+        var rows = Matching(db, query).Select(a => new { a.Summary, Payload = a.Summary == null ? a.Payload : null });
+        var summaries = new List<AttemptSummary>();
+        await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(token))
+        {
+            summaries.Add(row.Summary is { } summary
+                ? AuditJson.Read<AttemptSummary>(summary)
+                : AttemptSummary.From(AuditJson.Read<EmailAttempt>(row.Payload!)));
+        }
+
+        return summaries;
+    }
+
+    private static IQueryable<EmailSubmission> Matching(EmailAuditContext db, AttemptQuery query)
+    {
         var found = db.Attempts.AsQueryable();
         if (query.CorrelationId is { } correlation) found = found.Where(a => a.CorrelationId == correlation);
         if (query.Status is { } status)
@@ -70,8 +91,14 @@ internal sealed class SqlServerAuditStore(
         if (query.CreatedBefore is { } before) found = found.Where(a => a.CreatedAtUtc < before);
         if (query.RecipientAddress is { } address)
             found = found.Where(a => db.Recipients.Any(r => r.AttemptId == a.AttemptId && r.Address == address));
-        return await found.OrderByDescending(a => a.CreatedAtUtc).ThenBy(a => a.AttemptId)
-            .Select(a => a.AttemptId).Take(query.Limit).ToListAsync(token);
+        if (query.After is { } after)
+        {
+            var time = after.CreatedAtUtc;
+            var id = after.AttemptId;
+            found = found.Where(a => a.CreatedAtUtc < time || (a.CreatedAtUtc == time && a.AttemptId.CompareTo(id) > 0));
+        }
+
+        return found.OrderByDescending(a => a.CreatedAtUtc).ThenBy(a => a.AttemptId).Take(query.Limit);
     }
 
     // Recipients and deliveries go with the attempt through their cascading foreign keys.
@@ -102,6 +129,7 @@ internal sealed class SqlServerAuditStore(
         Status = attempt.Status.ToString(),
         CorrelationId = attempt.CorrelationId,
         CreatedAtUtc = attempt.CreatedAtUtc,
+        Summary = AuditJson.Write(AttemptSummary.From(attempt)),
         Payload = AuditJson.Write(attempt)
     };
 
@@ -109,10 +137,12 @@ internal sealed class SqlServerAuditStore(
     {
         await using var db = await contexts.CreateDbContextAsync(token);
         var payload = AuditJson.Write(replacement);
+        var summary = AuditJson.Write(AttemptSummary.From(replacement));
         var status = replacement.Status.ToString();
         var from = expected.ToString();
         var updated = await db.Attempts.Where(a => a.AttemptId == replacement.AttemptId && a.Status == from && a.CreatedAtUtc == replacement.CreatedAtUtc)
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.Payload, payload)
+                .SetProperty(a => a.Summary, summary)
                 .SetProperty(a => a.Status, status)
                 .SetProperty(a => a.ProviderMessageId, replacement.ProviderMessageId), token);
         return updated == 1;

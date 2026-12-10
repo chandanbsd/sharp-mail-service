@@ -32,9 +32,15 @@ public interface IEmailAuditService
     /// <summary>Deletes one attempt with its events and attachments. Returns false when it does not exist.</summary>
     Task<bool> DeleteAsync(Guid attemptId, CancellationToken token);
 
+    /// <summary>Deletes one attempt and logs the authenticated operator or system identity that asked.</summary>
+    Task<bool> DeleteAsync(Guid attemptId, string actor, CancellationToken token);
+
     /// <summary>
     /// Deletes every attempt created before the given time, with its events and attachments, and returns how many.
     /// The time may not be in the future, so a purge cannot erase current records by mistake.
     /// </summary>
     Task<int> PurgeAsync(DateTimeOffset olderThan, CancellationToken token);
+
+    /// <summary>Purges and logs the authenticated operator or system identity that asked.</summary>
+    Task<int> PurgeAsync(DateTimeOffset olderThan, string actor, CancellationToken token);
 }
