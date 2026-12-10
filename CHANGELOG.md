@@ -2,6 +2,37 @@
 
 All notable changes are listed here. The project follows [semantic versioning](https://semver.org/). Until 1.0, a minor version may include breaking changes.
 
+## Unreleased
+
+Fixes from the [production readiness review](reviews/2026-12-production-readiness/sharpmail-production-readiness.pdf).
+
+### Upgrading
+- Apply the `StoreSearchSummaries` SQL migration before starting this version.
+- Records written by 0.1.0 still read. Do not run 0.1.0 and this version against the same Blob container or Cosmos container.
+- `IEmailAuditService` has new overloads that take an actor. A custom `IEmailAuditStore` must honor `AttemptQuery.After`.
+
+### Delivery evidence
+- A delivery report that arrives before the sender returns no longer discards the provider message ID.
+- A repeated event ID acts on the event that was stored, not on what the repeat claims. A redelivery finishes a resolution that was interrupted.
+- A resolution records the actor and the previous status, and keeps the sender's own outcome.
+
+### Safety
+- Sender and store exceptions are logged by type only.
+- A nested render can no longer reveal secrets into the stored copy.
+- Size and recipient limits apply to the message after redirection. Attachment bytes are copied on submission.
+- Fingerprint keys can be rotated with `PreviousFingerprintKeys`.
+- `AddSharpMail` no longer replaces an `IEmailSender` the host registered earlier.
+
+### Storage
+- Blob: each attempt is one conditionally written blob, so a late write cannot restore a deleted attempt.
+- Cosmos: large messages become visible only when complete, bodies over the 2 MB item limit are supported, and an interrupted delete can be finished.
+- Search can be paged with `AttemptQuery.After`, and listing no longer loads whole messages from SQL or Cosmos.
+- Delete, purge, resolution and unmatched callbacks are logged.
+
+### Packaging
+- Raised a vulnerable transitive dependency of the .NET 10 SQL store. The SQL template package now includes its schema script.
+- A release installs the built packages into a fresh consumer and verifies published rendering before publishing.
+
 ## 0.1.0
 
 First public release.

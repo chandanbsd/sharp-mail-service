@@ -12,7 +12,7 @@ flowchart LR
 
 ## Walkthrough
 
-The service allocates a version 7 GUID on request. Submission validates addresses and content before trying to create the snapshot. Only the successful creator calls the adapter. A competing caller matches its input to the original message hash on redirected attempts, or to the serialized stored message on other attempts.
+The service allocates a version 7 GUID on request. Submission validates addresses and content before trying to create the snapshot. Only the successful creator calls the adapter. A competing caller matches its input against the fingerprint of the originally submitted message.
 
 `src/SharpMail.Core/Services/EmailSubmissionService.cs`
 
@@ -26,9 +26,12 @@ A fresh attempt ID permits another intentional send. Reusing the ID preserves on
 
 ## Pitfalls and failure modes
 
-Changed content conflicts. An adapter exception produces Failed. An unsuccessful completion write leaves the caller with the observed outcome and a false persistence flag.
+Changed content conflicts. The adapter returning a rejection produces Failed. An adapter exception, timeout or cancellation produces Unknown: the message may have been sent, so check the provider before sending it under a new ID. An unsuccessful completion write leaves the caller with the observed outcome and a false persistence flag.
+
+Deleting or purging an attempt frees its ID. A later submission with that ID sends again.
 
 ## Practice
 
 1. Change only the correlation ID on a repeat. Expect the original correlation ID.
 2. Trace a retry while the adapter is still running. Expect the existing Pending snapshot.
+3. Make the adapter throw a timeout. Expect Unknown, and no second call when the same ID is submitted again.

@@ -41,7 +41,7 @@ Its HTML view declares the model with Razor's `@model` directive and accesses a 
 
 The subject and text examples use `@Html.Raw(Model["name"])` to avoid HTML encoding there. HTML views retain normal encoding. The concrete Razor renderer also accepts an object model. It creates an MVC view context without an incoming HTTP request or view-start page. It does not compile source strings at runtime.
 
-Both concrete renderers can coexist. The first `ITemplateRenderer` registration wins; inject concrete types to choose explicitly. Both return `TemplateRenderResult`, accepted by submission just like content rendered outside SharpMail.
+Both concrete renderers can coexist. `ITemplateRenderer` is then ambiguous and resolving it fails, so inject the concrete type you mean. Both return `TemplateRenderResult`, accepted by submission just like content rendered outside SharpMail.
 
 ## Alternatives and why this one
 
@@ -49,12 +49,12 @@ Direct `EmailTemplate` content avoids a source lookup. Compiled Razor uses appli
 
 ## Pitfalls and failure modes
 
-Built-in sources reject empty key segments and characters other than ASCII letters, digits, hyphens and underscores. Liquid rejects missing variables, unknown filters and invalid syntax; each part has a 100,000-step budget. Cancellation is checked before and after rendering, rather than interrupting the template engine mid-render.
+Built-in sources reject empty key segments and characters other than lowercase ASCII letters, digits, hyphens and underscores. Liquid rejects missing variables, unknown filters and invalid syntax; each part has a 100,000-step budget. Cancellation is checked before and after rendering, rather than interrupting the template engine mid-render.
 
 Missing templates, missing bodies and blank or multiline subjects fail. Trailing subject CR/LF is trimmed. An empty body is present; only null means absent. SQL requires unique keys. Blob returns null only for `BlobNotFound` 404; Cosmos returns null for 404. Other service failures propagate. Source adapters do not provision or update templates.
 
 ## Practice
 
 1. Trace `Pat & Jo` through both engines. Expect HTML encoding in HTML and plain values in Liquid text or Razor text using `Html.Raw`.
-2. Register Liquid then Razor and resolve `ITemplateRenderer`. Expect Liquid; resolve `RazorEmailRenderer` to select Razor.
+2. Register Liquid and Razor and resolve `ITemplateRenderer`. Expect an ambiguity error; resolve `RazorEmailRenderer` to select Razor.
 3. Remove both body parts. Expect final-content validation to reject the template.

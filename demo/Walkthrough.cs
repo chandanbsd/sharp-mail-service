@@ -89,7 +89,7 @@ internal sealed class Walkthrough(
         using var conflictResponse = await SubmitAsync(attemptId, changedMessage);
         Require(conflictResponse.StatusCode == HttpStatusCode.Conflict, "Changed content must conflict.");
 
-        // Simulate two webhook styles. Use the original recipient role and zero-based position in that list.
+        // Simulate two webhook styles. Each names the recipient address it reports on.
         var occurredAtUtc = DateTimeOffset.UtcNow;
         await VerifyDeliveryCallbackAsync(new
         {

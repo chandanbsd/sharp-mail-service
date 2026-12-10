@@ -9,7 +9,7 @@ covers: finding the runtime, storage adapters, demo and repository guidance
 | `src/SharpMail.Core/Templates/` | Embedded HTML and plain-text whitelist headers | [Redirect a submission](../course/04-redirect.md) |
 | `src/SharpMail.Data/` | Shared audit entities, validation and persistence contract | [History](../course/03-history.md) |
 | `src/SharpMail.Store.AzureSqlServer/` | EF Core mappings, SQL persistence and migrations | [Architecture](../architecture/README.md) |
-| `src/SharpMail.Store.AzureBlobStorage/` | Conditional blob creation and provider lookup blobs | [Architecture](../architecture/README.md) |
+| `src/SharpMail.Store.AzureBlobStorage/` | One conditionally written blob per attempt | [Architecture](../architecture/README.md) |
 | `src/SharpMail.Store.AzureCosmosDb/` | Partitioned documents and cross-partition provider lookup | [Architecture](../architecture/README.md) |
 | `src/SharpMail.Renderer.Liquid/` | Liquid rendering from source adapters or supplied content | [Receipt preview](../course/01-preview.md) |
 | `src/SharpMail.Templates/` | Content/source contracts and key/result validation | [Rendering walkthrough](../course/01-preview.md) |
@@ -26,6 +26,9 @@ covers: finding the runtime, storage adapters, demo and repository guidance
 | `demo/SharpMail.Demo.Business/` | Receipt workflow, templates and state event contract | [Observe recorded state](../course/05-observe-state.md) |
 | `demo/SharpMail.Demo.Data/` | Store initialization and Mailpit SMTP adapter | [Deployment](../deploy/README.md) |
 | `demo/SharpMail.AppHost/` | Aspire topology, configuration and launch profiles | [Deployment](../deploy/README.md) |
-| `.github/workflows/` | Baseline and rendering verification workflows | [Deployment](../deploy/README.md) |
+| `reviews/` | Dated engineering reviews | [Changelog](../../../CHANGELOG.md) |
+| `tests/SharpMail.Tests/` | Behavior tests, including the shared contract every store runs | [Deployment](../deploy/README.md) |
+| `tests/packages/` | Installs the built packages into a fresh consumer | [Deployment](../deploy/README.md) |
+| `.github/workflows/` | Baseline, test, rendering and release workflows | [Deployment](../deploy/README.md) |
 | `.agents/skills/` | Repository baseline workflows | [Baseline](../../baseline.md) |
 | `baseline/` | Standards, decisions, documentation and checks | [Baseline](../../baseline.md) |
