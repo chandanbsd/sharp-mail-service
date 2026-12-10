@@ -35,6 +35,7 @@ internal sealed class EmailSubmissionService(
         if (string.IsNullOrWhiteSpace(sender.Transport) || sender.Transport.Length > AuditLimits.MaxTransportLength)
             throw new InvalidOperationException($"A sender transport name must be 1 to {AuditLimits.MaxTransportLength} characters.");
 
+        message = message with { Attachments = [.. message.Attachments.Select(a => a with { Content = a.Content!.ToArray() })] };
         var fingerprint = MessageFingerprint.Compute(message, options.Value.FingerprintKey);
         EmailMessageInput outgoing;
         try
@@ -45,9 +46,10 @@ internal sealed class EmailSubmissionService(
         {
             var previous = await dataContext.FindAsync(attemptId, cancellationToken);
             if (previous is null) throw;
-            return Reuse(previous, fingerprint);
+            return Reuse(previous, fingerprint, message);
         }
 
+        if (!ReferenceEquals(message, outgoing)) outgoing.Validate(options.Value.Limits);
         var attempt = new EmailAttempt(attemptId, correlationId, sender.Transport, MessageRedaction.ForAudit(outgoing), clock.GetUtcNow())
         {
             MessageFingerprint = fingerprint
@@ -56,7 +58,7 @@ internal sealed class EmailSubmissionService(
         {
             var existing = await dataContext.FindAsync(attemptId, cancellationToken)
                 ?? throw new InvalidOperationException("The existing audit record could not be read.");
-            return Reuse(existing, fingerprint);
+            return Reuse(existing, fingerprint, message);
         }
 
         var completed = await SendAsync(attempt, MessageRedaction.ForSending(outgoing), cancellationToken);
@@ -68,7 +70,7 @@ internal sealed class EmailSubmissionService(
         }
         catch (Exception error)
         {
-            logger.LogError(error, "Could not record the outcome {Status} of attempt {AttemptId}", completed.Status, attemptId);
+            logger.LogError("Could not record the outcome {Status} of attempt {AttemptId} ({ErrorType})", completed.Status, attemptId, error.GetType().Name);
         }
 
         return new(completed.ToResult(), Reused: false, OutcomePersisted: false);
@@ -81,12 +83,13 @@ internal sealed class EmailSubmissionService(
         try
         {
             outcome = await sender.SubmitAsync(attempt.AttemptId, outgoing, cancellationToken);
+            if (!outcome.Accepted) logger.LogWarning("Sender {Transport} rejected attempt {AttemptId}", attempt.Transport, attempt.AttemptId);
             status = outcome.Accepted ? SubmissionStatus.Accepted : SubmissionStatus.Failed;
         }
         catch (Exception error)
         {
             // An exception, timeout or cancellation does not prove the message was not sent.
-            logger.LogError(error, "Sender {Transport} did not report an outcome for attempt {AttemptId}", attempt.Transport, attempt.AttemptId);
+            logger.LogError("Sender {Transport} did not report an outcome for attempt {AttemptId} ({ErrorType})", attempt.Transport, attempt.AttemptId, error.GetType().Name);
             outcome = new(false, FailureCode: error.GetType().Name);
             status = SubmissionStatus.Unknown;
         }
@@ -109,11 +112,13 @@ internal sealed class EmailSubmissionService(
         };
     }
 
-    private static EmailSubmissionResult Reuse(EmailAttempt existing, string fingerprint)
+    private EmailSubmissionResult Reuse(EmailAttempt existing, string fingerprint, EmailMessageInput message)
     {
         if (existing.SchemaVersion > EmailAttempt.CurrentSchemaVersion)
             throw new NotSupportedException($"Attempt {existing.AttemptId} was written by a newer SharpMail (schema {existing.SchemaVersion}).");
-        if (existing.MessageFingerprint != fingerprint) throw new AttemptConflictException(existing.AttemptId);
+        if (existing.MessageFingerprint != fingerprint && !(message.HasSensitiveContent && options.Value.PreviousFingerprintKeys.Any(
+                key => MessageFingerprint.Compute(message, key) == existing.MessageFingerprint)))
+            throw new AttemptConflictException(existing.AttemptId);
         return new(existing.ToResult(), Reused: true, OutcomePersisted: true);
     }
 }

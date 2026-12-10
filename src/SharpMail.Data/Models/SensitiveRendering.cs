@@ -8,10 +8,15 @@ public static class SensitiveRendering
     internal static bool IsRevealing => Revealing.Value;
 
     /// <summary>Starts revealing sensitive values on this logical flow. Dispose the result to stop.</summary>
-    public static IDisposable Reveal()
+    public static IDisposable Reveal() => SetVisibility(true);
+
+    /// <summary>Hides values even when rendering inside an outer reveal scope.</summary>
+    public static IDisposable Hide() => SetVisibility(false);
+
+    private static IDisposable SetVisibility(bool reveal)
     {
         var previous = Revealing.Value;
-        Revealing.Value = true;
+        Revealing.Value = reveal;
         return new Scope(previous);
     }
 

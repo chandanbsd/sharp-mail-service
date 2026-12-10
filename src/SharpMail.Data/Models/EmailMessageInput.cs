@@ -33,7 +33,9 @@ public sealed partial record EmailMessageInput(
         Cc = Cc.IsDefault ? [] : Cc,
         Bcc = Bcc.IsDefault ? [] : Bcc,
         Headers = Headers.IsDefault ? [] : Headers,
-        Attachments = Attachments.IsDefault ? [] : [.. Attachments.Select(a => a with { Length = a.Content?.LongLength ?? a.Length })]
+        Attachments = Attachments.IsDefault ? [] : [.. Attachments.Select(a => a is null
+            ? throw new ArgumentException("Attachment entries cannot be null.")
+            : a with { Length = a.Content?.LongLength ?? a.Length })]
     };
 
     /// <summary>True when the message holds secrets: redacted content, or an attachment marked sensitive.</summary>
@@ -69,7 +71,11 @@ public sealed partial record EmailMessageInput(
         ValidateRedactedContent();
         ValidateHeaders();
         ValidateAttachments();
-        if (SizeInBytes() > limits.MaxMessageBytes)
+        var size = SizeInBytes();
+        var storedSize = Content.Redacted is { } redacted
+            ? (this with { Content = new(redacted.Subject, redacted.HtmlBody, redacted.TextBody) }).SizeInBytes()
+            : size;
+        if (Math.Max(size, storedSize) > limits.MaxMessageBytes)
             throw new ArgumentException($"A message may not exceed {limits.MaxMessageBytes} bytes in total.");
     }
 
@@ -111,6 +117,6 @@ public sealed partial record EmailMessageInput(
         }
     }
 
-    [GeneratedRegex(@"^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,100}$")]
+    [GeneratedRegex(@"^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,100}\z")]
     private static partial Regex HeaderName();
 }

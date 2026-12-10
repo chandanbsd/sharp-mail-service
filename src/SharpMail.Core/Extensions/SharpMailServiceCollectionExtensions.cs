@@ -21,7 +21,7 @@ public static class SharpMailServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SharpMailOptions>, SharpMailOptionsValidator>());
         if (configure is not null) services.Configure(configure);
         services.TryAddSingleton(TimeProvider.System);
-        services.AddScoped<IEmailSender, TSender>();
+        services.TryAddScoped<IEmailSender, TSender>();
         services.TryAddScoped<IEmailSubmissionService, EmailSubmissionService>();
         services.TryAddScoped<IEmailAuditService, EmailAuditService>();
         return services;

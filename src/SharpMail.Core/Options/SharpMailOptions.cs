@@ -8,7 +8,7 @@ public sealed class SharpMailOptions
     /// <summary>The configuration section these options bind to.</summary>
     public const string SectionName = "SharpMail";
 
-    internal static readonly string[] KnownKeys = [nameof(RecipientWhitelist), nameof(MaxRecipients), nameof(MaxMessageBytes), nameof(FingerprintKey)];
+    internal static readonly string[] KnownKeys = [nameof(RecipientWhitelist), nameof(MaxRecipients), nameof(MaxMessageBytes), nameof(FingerprintKey), nameof(PreviousFingerprintKeys)];
 
     /// <summary>Recipient whitelist settings.</summary>
     public RecipientWhitelistOptions RecipientWhitelist { get; set; } = new();
@@ -24,6 +24,9 @@ public sealed class SharpMailOptions
     /// cannot be used to guess a short secret such as a one-time code. Required to send such messages.
     /// </summary>
     public string? FingerprintKey { get; set; }
+
+    /// <summary>Retired verification keys retained for the retry window. New attempts use FingerprintKey.</summary>
+    public string[] PreviousFingerprintKeys { get; set; } = [];
 
     internal MessageLimits Limits => new(MaxRecipients, MaxMessageBytes);
 }
