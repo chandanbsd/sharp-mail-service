@@ -385,4 +385,25 @@ public abstract class AuditStoreContract
         Assert.Null(await harness.Audit.GetAsync(id, Token));
         Assert.Empty(await (await StoreAsync()).FindByProviderIdAsync("test", id.ToString(), Token));
     }
+
+    [Fact]
+    public async Task A_large_text_body_survives_completion_and_readback()
+    {
+        var store = await StoreAsync();
+        var body = new string('a', 3 * 1024 * 1024);
+        var attempt = NewAttempt(message: Samples.Message() with { Content = new("receipt", null, body) });
+        Assert.True(await store.TryCreateAsync(attempt, Token));
+        Assert.True(await store.CompleteAsync(attempt with { Status = SubmissionStatus.Accepted }, Token));
+        Assert.Equal(body, (await store.FindAsync(attempt.AttemptId, Token))!.Message.Content.TextBody);
+    }
+
+    [Fact]
+    public async Task Concurrent_creates_of_a_large_message_have_exactly_one_owner()
+    {
+        var store = await StoreAsync();
+        var attempt = NewAttempt(message: Samples.Message() with { Content = new("receipt", null, new string('a', 2 * 1024 * 1024)) });
+        var created = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => store.TryCreateAsync(attempt, Token)));
+        Assert.Single(created, true);
+        Assert.Equal(attempt.Message.Content, (await store.FindAsync(attempt.AttemptId, Token))!.Message.Content);
+    }
 }
