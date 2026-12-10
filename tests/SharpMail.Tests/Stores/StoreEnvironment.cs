@@ -32,6 +32,9 @@ internal static class StoreEnvironment
 
     public static Task<IEmailAuditStore?> BlobAsync() => Blob.Value;
 
+    /// <summary>The test container, available once <see cref="BlobAsync"/> has completed.</summary>
+    public static BlobContainerClient? BlobContainer { get; private set; }
+
     public static Task<IEmailAuditStore?> CosmosAsync() => Cosmos.Value;
 
     private static async Task<IEmailAuditStore?> CreateSqlAsync()
@@ -63,6 +66,7 @@ internal static class StoreEnvironment
         if (Environment.GetEnvironmentVariable("SHARPMAIL_TEST_BLOB") is not { Length: > 0 } connection) return null;
         var container = new BlobContainerClient(connection, "sharpmail-" + Guid.NewGuid().ToString("N"));
         await container.CreateIfNotExistsAsync();
+        BlobContainer = container;
         return new ServiceCollection().AddBlobEmailAudit(container).BuildServiceProvider().GetRequiredService<IEmailAuditStore>();
     }
 
