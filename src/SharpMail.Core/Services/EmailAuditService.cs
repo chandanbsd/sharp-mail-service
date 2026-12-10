@@ -120,17 +120,7 @@ internal sealed class EmailAuditService(
     public async Task<IReadOnlyList<AttemptSummary>> SearchAsync(AttemptQuery query, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var ids = await dataContext.SearchAsync(query.Normalize(), token);
-        var summaries = new List<AttemptSummary>(ids.Count);
-        foreach (var id in ids)
-        {
-            // An attempt deleted since the search simply drops out of the page.
-            if (await dataContext.FindAsync(id, token) is not { } a) continue;
-            summaries.Add(new(a.AttemptId, a.CorrelationId, a.Transport, a.Status, a.CreatedAtUtc, a.CompletedAtUtc,
-                a.ProviderMessageId, a.Message.Content.Subject, [.. a.Message.RecipientAddresses()]));
-        }
-
-        return summaries;
+        return await dataContext.SearchSummariesAsync(query.Normalize(), token);
     }
 
     public Task<bool> DeleteAsync(Guid attemptId, CancellationToken token) => dataContext.DeleteAsync(attemptId, token);

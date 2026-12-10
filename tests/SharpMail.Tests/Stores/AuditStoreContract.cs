@@ -370,4 +370,19 @@ public abstract class AuditStoreContract
         Assert.Equal(SubmissionStatus.Unknown, audit.Attempt.Status);
         Assert.Equal(DeliveryKind.Deferred, Assert.Single(audit.DeliveryEvents).Notification.Kind);
     }
+
+    [Fact]
+    public async Task Late_sender_completion_cannot_restore_a_deleted_attempt()
+    {
+        await using var harness = new Harness(store: await StoreAsync());
+        var id = Guid.NewGuid();
+        harness.Sender.Behavior = async _ =>
+        {
+            Assert.True(await harness.Audit.DeleteAsync(id, Token));
+            return new(true, id.ToString());
+        };
+        Assert.False((await harness.Submission.SubmitAsync(id, null, Samples.Message(), Token)).OutcomePersisted);
+        Assert.Null(await harness.Audit.GetAsync(id, Token));
+        Assert.Empty(await (await StoreAsync()).FindByProviderIdAsync("test", id.ToString(), Token));
+    }
 }
