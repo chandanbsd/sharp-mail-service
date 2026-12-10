@@ -334,4 +334,40 @@ public abstract class AuditStoreContract
         Assert.NotNull(await store.FindAsync(recent.AttemptId, Token));
         Assert.Equal([recent.AttemptId], await store.SearchAsync(new AttemptQuery(CorrelationId: key).Normalize(), Token));
     }
+
+    [Fact]
+    public async Task Early_delivery_preserves_the_later_sender_receipt()
+    {
+        await using var harness = new Harness(store: await StoreAsync());
+        var id = Guid.NewGuid();
+        var receipt = id.ToString();
+        var delivered = new DeliveryNotificationInput("first", "to@example.com", DeliveryKind.Delivered, DateTimeOffset.UtcNow);
+        harness.Sender.Behavior = async _ =>
+        {
+            await harness.Audit.RecordAsync(id, null, null, delivered, Token);
+            return new(true, receipt);
+        };
+        Assert.True((await harness.Submission.SubmitAsync(id, null, Samples.Message(), Token)).OutcomePersisted);
+        var audit = (await harness.Audit.GetAsync(id, Token))!;
+        Assert.Equal(receipt, audit.Attempt.ProviderMessageId);
+        Assert.NotNull(audit.Attempt.AcceptedBySdkAtUtc);
+        Assert.Equal(SubmissionStatus.Pending, audit.Attempt.ResolvedFrom);
+        Assert.Equal(DeliveryRecordResult.Recorded, await harness.Audit.RecordAsync(null, "test", receipt,
+            delivered with { EventId = "later", Kind = DeliveryKind.Opened }, Token));
+    }
+
+    [Fact]
+    public async Task Conflicting_duplicate_cannot_supply_new_delivery_evidence()
+    {
+        await using var harness = new Harness(store: await StoreAsync());
+        harness.Sender.Behavior = _ => throw new TimeoutException();
+        var id = Guid.NewGuid();
+        await harness.Submission.SubmitAsync(id, null, Samples.Message(), Token);
+        var deferred = new DeliveryNotificationInput("same", "to@example.com", DeliveryKind.Deferred, DateTimeOffset.UtcNow);
+        await harness.Audit.RecordAsync(id, null, null, deferred, Token);
+        Assert.Equal(DeliveryRecordResult.Duplicate, await harness.Audit.RecordAsync(id, null, null, deferred with { Kind = DeliveryKind.Delivered }, Token));
+        var audit = (await harness.Audit.GetAsync(id, Token))!;
+        Assert.Equal(SubmissionStatus.Unknown, audit.Attempt.Status);
+        Assert.Equal(DeliveryKind.Deferred, Assert.Single(audit.DeliveryEvents).Notification.Kind);
+    }
 }

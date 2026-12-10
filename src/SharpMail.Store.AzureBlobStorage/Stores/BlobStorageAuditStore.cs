@@ -147,11 +147,14 @@ internal sealed class BlobStorageAuditStore(
             return await CreateAsync(outcome, resolved, token);
         }
 
-        if (AuditJson.Read<EmailAttempt>(current.Content.ToString()).Status != expected) return false;
+        var previous = AuditJson.Read<EmailAttempt>(current.Content.ToString());
+        if (previous.Status != expected || !previous.SameGeneration(resolved)) return false;
         try
         {
             await outcome.UploadAsync(BinaryData.FromString(AuditJson.Write(resolved)),
                 new BlobUploadOptions { Conditions = new BlobRequestConditions { IfMatch = current.Details.ETag } }, token);
+            if (resolved.ProviderMessageId is { } id)
+                await CreateAsync(container.GetBlobClient($"{ProviderPrefix(resolved.Transport, id)}{resolved.AttemptId:D}"), resolved.AttemptId, token);
             return true;
         }
         catch (RequestFailedException e) when (e.Status == 412)

@@ -52,6 +52,7 @@ internal sealed class EmailSubmissionService(
         if (!ReferenceEquals(message, outgoing)) outgoing.Validate(options.Value.Limits);
         var attempt = new EmailAttempt(attemptId, correlationId, sender.Transport, MessageRedaction.ForAudit(outgoing), clock.GetUtcNow())
         {
+            Generation = Guid.NewGuid(),
             MessageFingerprint = fingerprint
         };
         if (!await dataContext.TryCreateAsync(attempt, cancellationToken))
@@ -66,6 +67,21 @@ internal sealed class EmailSubmissionService(
         {
             if (await dataContext.CompleteAsync(completed, CancellationToken.None))
                 return new(completed.ToResult(), Reused: false, OutcomePersisted: true);
+            var current = await dataContext.FindAsync(attemptId, CancellationToken.None);
+            if (current is { ResolvedAtUtc: not null, SenderStatus: null } && current.SameGeneration(attempt))
+            {
+                current.EnsureSupported();
+                var merged = current with
+                {
+                    SenderStatus = completed.Status,
+                    ProviderMessageId = completed.ProviderMessageId,
+                    FailureCode = completed.FailureCode,
+                    CompletedAtUtc = completed.CompletedAtUtc,
+                    AcceptedBySdkAtUtc = completed.AcceptedBySdkAtUtc
+                };
+                if (await dataContext.TryResolveAsync(merged, current.Status, CancellationToken.None))
+                    return new(merged.ToResult(), Reused: false, OutcomePersisted: true);
+            }
             logger.LogWarning("Attempt {AttemptId} was no longer Pending, so its outcome {Status} was not recorded", attemptId, completed.Status);
         }
         catch (Exception error)
@@ -105,6 +121,7 @@ internal sealed class EmailSubmissionService(
         return attempt with
         {
             Status = status,
+            SenderStatus = status,
             CompletedAtUtc = completedAt,
             AcceptedBySdkAtUtc = status == SubmissionStatus.Accepted ? completedAt : null,
             ProviderMessageId = providerId,

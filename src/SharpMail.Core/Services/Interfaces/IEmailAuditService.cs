@@ -23,6 +23,9 @@ public interface IEmailAuditService
     /// </summary>
     Task<AttemptResolutionResult> ResolveAsync(Guid attemptId, SubmissionStatus status, string reason, CancellationToken token);
 
+    /// <summary>Settles an attempt and records the authenticated operator or system identity.</summary>
+    Task<AttemptResolutionResult> ResolveAsync(Guid attemptId, SubmissionStatus status, string reason, string actor, CancellationToken token);
+
     /// <summary>Finds attempts by correlation ID, recipient, status or creation date, newest first.</summary>
     Task<IReadOnlyList<AttemptSummary>> SearchAsync(AttemptQuery query, CancellationToken token);
 

@@ -13,13 +13,13 @@ internal sealed class Harness : IAsyncDisposable
     private readonly ServiceProvider provider;
     private readonly AsyncServiceScope scope;
 
-    public Harness(Action<SharpMailOptions>? configure = null, IConfiguration? configuration = null)
+    public Harness(Action<SharpMailOptions>? configure = null, IConfiguration? configuration = null, IEmailAuditStore? store = null)
     {
         var services = new ServiceCollection();
         if (configuration is not null) services.AddSingleton(configuration);
         services.AddLogging(logging => logging.AddProvider(Logs));
         services.AddSharpMail<ScriptedSender>(configure ?? (options => options.RecipientWhitelist.Mode = WhitelistMode.Off));
-        services.AddSingleton(Sender).AddSingleton<IEmailSender>(Sender).AddSingleton<IEmailAuditStore>(Store);
+        services.AddSingleton(Sender).AddSingleton<IEmailSender>(Sender).AddSingleton<IEmailAuditStore>(store ?? Store);
         provider = services.BuildServiceProvider();
         scope = provider.CreateAsyncScope();
     }

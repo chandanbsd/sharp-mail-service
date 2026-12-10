@@ -71,7 +71,7 @@ internal sealed class CosmosDbAuditStore(
 
     private async Task<bool> ReplaceAsync(EmailAttempt replacement, SubmissionStatus expected, CancellationToken token)
     {
-        if (await ReadAsync(replacement.AttemptId, token) is not var (current, etag) || current.Status != expected) return false;
+        if (await ReadAsync(replacement.AttemptId, token) is not var (current, etag) || current.Status != expected || !current.SameGeneration(replacement)) return false;
         using var body = Serialize(new EmailSubmissionDocument(WithoutContent(replacement)));
         using var response = await container.ReplaceItemStreamAsync(body, "attempt", Partition(replacement.AttemptId),
             new ItemRequestOptions { IfMatchEtag = etag }, token);

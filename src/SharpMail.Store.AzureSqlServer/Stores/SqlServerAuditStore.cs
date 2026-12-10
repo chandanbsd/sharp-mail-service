@@ -90,7 +90,7 @@ internal sealed class SqlServerAuditStore(
             await using var db = await contexts.CreateDbContextAsync(token);
             var batch = await db.Attempts.Where(a => a.CreatedAtUtc < createdBefore).Select(a => a.AttemptId).Take(500).ToListAsync(token);
             if (batch.Count == 0) return total;
-            total += await db.Attempts.Where(a => batch.Contains(a.AttemptId)).ExecuteDeleteAsync(token);
+            total += await db.Attempts.Where(a => batch.Contains(a.AttemptId) && a.CreatedAtUtc < createdBefore).ExecuteDeleteAsync(token);
         }
     }
 
@@ -111,7 +111,7 @@ internal sealed class SqlServerAuditStore(
         var payload = AuditJson.Write(replacement);
         var status = replacement.Status.ToString();
         var from = expected.ToString();
-        var updated = await db.Attempts.Where(a => a.AttemptId == replacement.AttemptId && a.Status == from)
+        var updated = await db.Attempts.Where(a => a.AttemptId == replacement.AttemptId && a.Status == from && a.CreatedAtUtc == replacement.CreatedAtUtc)
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.Payload, payload)
                 .SetProperty(a => a.Status, status)
                 .SetProperty(a => a.ProviderMessageId, replacement.ProviderMessageId), token);
