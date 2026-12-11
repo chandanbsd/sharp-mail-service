@@ -44,6 +44,7 @@ public sealed class RazorEmailRenderer(
             text = await RenderPartAsync("body.txt", templateKey, model, cancellationToken);
         }
 
+        using var hiddenScope = SensitiveRendering.Hide();
         var hiddenSubject = await RenderPartAsync("subject", templateKey, model, cancellationToken);
         var hiddenHtml = await RenderPartAsync("body.html", templateKey, model, cancellationToken);
         var hiddenText = await RenderPartAsync("body.txt", templateKey, model, cancellationToken);

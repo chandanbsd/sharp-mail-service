@@ -8,8 +8,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="$(MicrosoftVersion)" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <!-- EF Core 10 design-time tooling pulls in vulnerable 9.0 versions of these. They are not shipped to consumers. -->
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" PrivateAssets="all" />
+    <!-- SqlClient also uses Pkcs at runtime. Its patched minimum must reach package consumers. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
     <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.15" PrivateAssets="all" />
   </ItemGroup>
 </Project>

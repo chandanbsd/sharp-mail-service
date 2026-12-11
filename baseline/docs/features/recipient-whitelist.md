@@ -16,8 +16,8 @@ flowchart LR
   Configure[Set test inbox] --> Submit --> Inspect[Read header in test inbox]
 ```
 
-Set `SharpMail:RecipientWhitelist` to an array such as `["qa@demo.invalid"]`. Submit a message and inspect its To list and bodies. The default headers disclose original To, Cc and Bcc addresses to the test inbox. To customize what reviewers see, set `SharpMail:WhitelistHeaderTemplateDirectory` and supply a header for either body format. [Template walkthrough](../course/04-redirect.md)
+Set `SharpMail:RecipientWhitelist:Mode` to `Redirect` and `SharpMail:RecipientWhitelist:Addresses` to an array such as `["qa@demo.invalid"]`. Submit a message and inspect its To list and bodies. The default headers disclose original To, Cc and Bcc addresses to the test inbox. To customize what reviewers see, set `SharpMail:RecipientWhitelist:HeaderTemplateDirectory` and supply a header for either body format. [Template walkthrough](../course/04-redirect.md)
 
 ## When things go wrong
 
-For a new attempt, a malformed list or unusable header produces HTTP 500 in the demo before submission. Check for bare email addresses and readable, valid Liquid. A missing override file uses its embedded default.
+A missing mode or malformed list stops the application at startup. An unusable header produces HTTP 500 in the demo before a new attempt is submitted. Check for bare email addresses and readable, valid Liquid. A missing override file uses its embedded default.

@@ -13,4 +13,11 @@ public sealed record EmailAttemptResult(
     string? FailureCode = null,
     int SchemaVersion = 2,
     DateTimeOffset? ResolvedAtUtc = null,
-    string? ResolutionReason = null);
+    string? ResolutionReason = null)
+{
+    public SubmissionStatus? SenderStatus { get; init; }
+
+    public SubmissionStatus? ResolvedFrom { get; init; }
+
+    public string? ResolvedBy { get; init; }
+}

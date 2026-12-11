@@ -43,6 +43,7 @@ public sealed class LiquidEmailRenderer(
         RedactedContent? redacted = null;
         if (hasSensitive)
         {
+            using var hiddenScope = SensitiveRendering.Hide();
             var hidden = await RenderPartsAsync(parts, converted, cancellationToken);
             redacted = new RedactedContent(hidden[0]!, hidden[1], hidden[2]);
         }

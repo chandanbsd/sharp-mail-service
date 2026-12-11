@@ -51,7 +51,7 @@ public sealed class AuditedEmailWorkflow(
         CancellationToken cancellationToken)
     {
         // Prefer an echoed attempt ID. Later callbacks can also resolve by transport and provider ID.
-        // A stable provider event ID and the original recipient position make redelivery idempotent.
+        // A stable provider event ID and the recipient address make redelivery idempotent.
         if (publisher is not null && attemptId is null)
         {
             attemptId = await auditStore.ResolveProviderAttemptAsync(transport, providerMessageId, cancellationToken);

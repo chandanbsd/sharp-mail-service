@@ -14,5 +14,8 @@ internal sealed class EmailSubmission
 
     public DateTimeOffset CreatedAtUtc { get; set; }
 
+    /// <summary>What a search shows, kept apart so listing attempts does not read their messages.</summary>
+    public string? Summary { get; set; }
+
     public required string Payload { get; set; }
 }

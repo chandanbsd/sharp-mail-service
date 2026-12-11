@@ -16,9 +16,9 @@ The [architecture overview](../architecture/README.md#key-flows) shows where the
 ## Walkthrough
 
 1. In `demo/SharpMail.Demo.Business/Services/AuditedEmailWorkflow.cs`, the submission branch checks `result.OutcomePersisted && !result.Reused`. A fresh completion publishes the attempt ID and status.
-2. For callbacks, the workflow uses the supplied attempt ID or resolves a single match for the transport and provider message ID. Only a successful append publishes the recipient role, zero-based index and provider event ID with the delivery state.
+2. For callbacks, the workflow uses the supplied attempt ID or resolves a single match for the transport and provider message ID. Only a successful append publishes the recipient address and provider event ID with the delivery state.
 3. In `demo/SharpMail.Demo.Api/Messaging/EmailStateBus.cs`, the sender serializes the event as JSON, sets the subject to the state and uses the attempt ID as the broker correlation ID.
-4. In the same folder, `EmailStateListener.cs` runs as a hosted service. The instance that receives the message logs its attempt ID and state, adding the recipient position when present.
+4. In the same folder, `EmailStateListener.cs` runs as a hosted service. The instance that receives the message logs its attempt ID and state, adding the recipient address when present. Treat those logs as holding personal data.
 
 ## Alternatives and why this one
 

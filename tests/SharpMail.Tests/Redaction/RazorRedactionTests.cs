@@ -25,6 +25,7 @@ public sealed class RazorRedactionTests
     [Fact]
     public async Task Razor_keeps_the_secret_in_the_content_to_send_and_out_of_the_stored_copy()
     {
+        using var outerRender = SensitiveRendering.Reveal();
         var renderer = await RendererAsync();
         var model = new Dictionary<string, object?>
         {

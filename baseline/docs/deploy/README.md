@@ -20,8 +20,11 @@ The local AppHost builds three copies of the API. Each exposes an OpenAPI docume
 
 | Name | Purpose | Source and default | Secret |
 |---|---|---|---|
-| `SharpMail__RecipientWhitelist__0` | First redirect address. Use consecutive indexes for additional recipients. | Optional host setting. Omit the list to preserve addressing. | No |
-| `SharpMail__WhitelistHeaderTemplateDirectory` | Directory containing optional HTML and text Liquid headers | Optional host setting. Missing files use embedded headers. | No |
+| `SharpMail__RecipientWhitelist__Mode` | `Off` or `Redirect` | Required, no default. The AppHost sets `Off`. | No |
+| `SharpMail__RecipientWhitelist__Addresses__0` | First redirect address. Use consecutive indexes for more. | Required when the mode is `Redirect` | No |
+| `SharpMail__RecipientWhitelist__HeaderTemplateDirectory` | Directory containing optional HTML and text Liquid headers | Optional host setting. Missing files use embedded headers. | No |
+| `SharpMail__FingerprintKey` | Keys the fingerprint of messages that hold redacted secrets | Required to send such messages | Yes |
+| `SharpMail__PreviousFingerprintKeys__0` | A retired key, kept while attempts made with it might be retried | Optional | Yes |
 | EmailAudit__Sink | Selects sql, blobs or cosmos | AppHost per API, required | No |
 | Mailpit__SmtpEndpoint | Local SMTP endpoint | AppHost service discovery, required | No |
 | `ConnectionStrings__EmailStateBus` | Namespace connection for state publication and listening | Optional AppHost secret, omitted by default | Yes |
@@ -58,6 +61,8 @@ Locally, the API Dockerfile publishes a Debug build and copies its output into t
 3. From the repository root run `ASPIRE_CONTAINER_RUNTIME=podman aspire run` (not run). The API initializes its own audit store before serving requests.
 4. Open the store’s OpenAPI document and Mailpit. To exercise the listener, run `dotnet run demo/Walkthrough.cs -- blobs` (not run) and search all API logs for the receipt attempt ID. To stop an interactive launch, interrupt Aspire. The named audit volumes retain data. Running an older checkout rebuilds the API from that revision. The repository supplies no automated data rollback.
 
+An application that adopts the packages provisions its own store. For SQL, apply the EF Core migrations in `SharpMail.Store.AzureSqlServer` before starting a new package version. The [package README](../../../README.md#before-you-go-to-production) lists what the application's operators own.
+
 ## Troubleshooting
 
 | Symptom | Check | Action |
@@ -65,4 +70,5 @@ Locally, the API Dockerfile publishes a Debug build and copies its output into t
 | API still starting | Dashboard logs show storage initialization retries | Wait for its database or emulator to become ready. Startup uses a three-minute cancellation window. |
 | Attempt missing | Compare the API port with the original submission | Read from the same backend. |
 | Message marked Failed | Inspect the stored failure code and SMTP recipient domain | Use the walkthrough's local demo addresses. |
+| Message stays Pending or Unknown | Check whether the mail service received it | Resolve the attempt as Accepted or Failed. Do not submit it again under a new ID until you know. |
 | Missing state log entry | Check all API instances, namespace permissions, topic and subscription | Inspect publisher and listener errors. Retrieve the audit by ID from the originating API. |

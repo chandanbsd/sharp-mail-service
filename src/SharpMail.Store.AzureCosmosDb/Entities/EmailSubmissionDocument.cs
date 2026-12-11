@@ -3,7 +3,11 @@ using SharpMail.Data.Entities;
 namespace SharpMail.Store.AzureCosmosDb.Entities;
 
 internal sealed record EmailSubmissionDocument(
-    EmailAttempt Attempt)
+    EmailAttempt Attempt,
+    string State = "ready",
+    string? PayloadHash = null,
+    int PayloadLength = 0,
+    int Uploaded = 0)
 {
     public string Id => "attempt";
     public Guid AttemptId => Attempt.AttemptId;

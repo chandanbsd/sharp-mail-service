@@ -151,4 +151,34 @@ public sealed class MessageModelTests
         var message = Samples.Message() with { To = ImmutableArray<MailboxInput>.Empty, Cc = [] };
         await Assert.ThrowsAsync<ArgumentException>(() => harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, message, Token));
     }
+
+    [Fact]
+    public async Task Sender_mutation_cannot_change_the_callers_file_or_the_audit()
+    {
+        await using var harness = new Harness();
+        byte[] bytes = [1, 2, 3];
+        harness.Sender.Behavior = message =>
+        {
+            message.Attachments[0].Content![0] = 9;
+            return Task.FromResult(new SharpMail.Core.Models.EmailSendResult(true));
+        };
+        var id = Guid.NewGuid();
+        await harness.Submission.SubmitAsync(id, null, WithAttachment(new("a.bin", "application/octet-stream", bytes)), Token);
+        Assert.Equal(1, bytes[0]);
+        Assert.Equal(bytes, (await harness.Audit.GetAsync(id, Token))!.Attempt.Message.Attachments[0].Content);
+    }
+
+    [Fact]
+    public async Task Redirected_envelope_respects_recipient_limit()
+    {
+        await using var harness = new Harness(options =>
+        {
+            options.MaxRecipients = 1;
+            options.RecipientWhitelist.Mode = WhitelistMode.Redirect;
+            options.RecipientWhitelist.Addresses = ["one@example.com", "two@example.com"];
+        });
+        await Assert.ThrowsAsync<ArgumentException>(() => harness.Submission.SubmitAsync(Guid.NewGuid(), null,
+            Samples.Message() with { Cc = [] }, Token));
+        Assert.Empty(harness.Sender.Sent);
+    }
 }

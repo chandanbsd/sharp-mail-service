@@ -6,7 +6,11 @@ namespace SharpMail.Core.Services;
 internal static class MessageRedaction
 {
     public static EmailMessageInput ForSending(EmailMessageInput message) =>
-        message with { Content = message.Content with { Redacted = null } };
+        message with
+        {
+            Content = message.Content with { Redacted = null },
+            Attachments = [.. message.Attachments.Select(a => a with { Content = a.Content!.ToArray() })]
+        };
 
     public static EmailMessageInput ForAudit(EmailMessageInput message)
     {

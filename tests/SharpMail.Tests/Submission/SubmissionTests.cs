@@ -57,12 +57,13 @@ public sealed class SubmissionTests
     public async Task Send_failures_and_unsaved_outcomes_are_logged_without_message_content()
     {
         await using var harness = new Harness();
-        harness.Sender.Behavior = _ => throw new TimeoutException();
+        harness.Sender.Behavior = _ => throw new TimeoutException("Secret subject");
         harness.Store.FailCompletion = true;
         await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message("Secret subject"), Token);
         var entries = harness.Logs.Entries;
-        Assert.Contains(entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Exception is TimeoutException);
-        Assert.Contains(entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Exception is InvalidOperationException);
+        Assert.Contains(entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Message.Contains(nameof(TimeoutException), StringComparison.Ordinal));
+        Assert.Contains(entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Message.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
+        Assert.All(entries, e => Assert.Null(e.Exception));
         Assert.DoesNotContain(entries, e => e.Message.Contains("Secret subject", StringComparison.Ordinal));
     }
 

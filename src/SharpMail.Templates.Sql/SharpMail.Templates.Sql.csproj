@@ -4,6 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SharpMail.Templates/SharpMail.Templates.csproj" />
-    <None Update="Schema/SqlServer.sql" Pack="true" PackagePath="content/Schema" />
+    <Content Include="Schema/SqlServer.sql" Pack="true" PackagePath="content/Schema/SqlServer.sql" />
   </ItemGroup>
 </Project>

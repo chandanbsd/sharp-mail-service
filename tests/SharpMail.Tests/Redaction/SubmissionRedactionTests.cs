@@ -135,4 +135,21 @@ public sealed class SubmissionRedactionTests
         var result = await harness.Submission.SubmitAsync(harness.Submission.NewAttemptId(), null, Samples.Message(), Token);
         Assert.StartsWith("v1:sha256:", (await harness.Store.FindAsync(result.Attempt.AttemptId, Token))!.MessageFingerprint);
     }
+
+    [Fact]
+    public async Task Retired_key_verifies_an_existing_sensitive_attempt()
+    {
+        await using var original = WithKey();
+        var id = Guid.NewGuid();
+        await original.Submission.SubmitAsync(id, null, Message(), Token);
+        var existing = (await original.Store.FindAsync(id, Token))!;
+        await using var rotated = WithKey(options =>
+        {
+            options.FingerprintKey = "replacement-fingerprint-key";
+            options.PreviousFingerprintKeys = [Key];
+        });
+        await rotated.Store.TryCreateAsync(existing, Token);
+        Assert.True((await rotated.Submission.SubmitAsync(id, null, Message(), Token)).Reused);
+        Assert.Empty(rotated.Sender.Sent);
+    }
 }

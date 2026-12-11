@@ -20,6 +20,6 @@ POST /delivery-events reports whether a notification was appended. GET /attempts
 
 ## When things go wrong
 
-An unknown attempt returns 404 on lookup. A callback with an unresolved identifier returns 422. An invalid role or recipient index returns 400.
+An unknown attempt returns 404 on lookup. A callback with an unresolved identifier returns 422. An address that is not a recipient of the attempt returns 400.
 
-For redirected attempts, lookup shows the outgoing To list, cleared Cc and Bcc, and the bodies with their rendered headers. Delivery callbacks refer to positions in the outgoing list.
+For redirected attempts, lookup shows the outgoing To list, cleared Cc and Bcc, and the bodies with their rendered headers. Delivery callbacks must name an address from the outgoing list.

@@ -15,10 +15,10 @@ A demo operator needs access to the Aspire dashboard and a configured namespace 
 flowchart LR
   Run[Run receipt walkthrough] --> Copy[Copy receipt attempt ID]
   Copy --> Search[Search all API logs]
-  Search --> Read[Read state and recipient position]
+  Search --> Read[Read state and recipient address]
 ```
 
-For the successful walkthrough receipt, look for `Accepted`, `Delivered` for To[0] and `Bounced` for Cc[0]. The rejected send has its own attempt ID and a `Failed` entry.
+For the successful walkthrough receipt, look for `Accepted`, `Delivered` for the To address and `Bounced` for the Cc address. The rejected send has its own attempt ID and a `Failed` entry.
 
 ## When things go wrong
 

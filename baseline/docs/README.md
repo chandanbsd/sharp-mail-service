@@ -41,8 +41,9 @@ For optional Service Bus setup and the expected listener output, see [Deployment
 
 | Name | Purpose | Source or default | Secret |
 |---|---|---|---|
-| `SharpMail__RecipientWhitelist__0` | First redirect address. Use consecutive indexes for additional recipients. | Optional host setting. Omit the list to preserve addressing. | No |
-| `SharpMail__WhitelistHeaderTemplateDirectory` | Directory containing optional HTML and text Liquid headers | Optional host setting. Missing files use embedded headers. | No |
+| `SharpMail__RecipientWhitelist__Mode` | `Off` delivers to the real recipients. `Redirect` delivers only to the listed addresses. | Required host setting, with no default. The AppHost sets `Off`. | No |
+| `SharpMail__RecipientWhitelist__Addresses__0` | First redirect address. Use consecutive indexes for more. | Required when the mode is `Redirect` | No |
+| `SharpMail__RecipientWhitelist__HeaderTemplateDirectory` | Directory containing optional HTML and text Liquid headers | Optional host setting. Missing files use embedded headers. | No |
 | EmailAudit__Sink | Selects the audit store | Set per API by Aspire | No |
 | Mailpit__SmtpEndpoint | Identifies the demo sender's SMTP endpoint | Supplied by Aspire | No |
 | EmailAudit__BlobServiceEndpoint or EmailAudit__CosmosEmulatorEndpoint | Addresses the Blob or Cosmos emulator | Supplied for the selected provider | No |

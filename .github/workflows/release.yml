@@ -7,8 +7,10 @@ on:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+  rendering:
+    uses: ./.github/workflows/rendering.yml
   publish:
-    needs: ci
+    needs: [ci, rendering]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +34,7 @@ jobs:
             exit 1
           fi
       - run: dotnet pack SharpMail.slnx --configuration Release --output artifacts
+      - run: python3 tests/packages/verify.py artifacts
       - name: Publish to nuget.org
         env:
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}

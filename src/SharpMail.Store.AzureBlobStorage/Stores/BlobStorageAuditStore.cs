@@ -1,5 +1,8 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
@@ -10,198 +13,237 @@ using SharpMail.Data.Models;
 
 namespace SharpMail.Store.AzureBlobStorage.Stores;
 
-internal sealed class BlobStorageAuditStore(
-    BlobContainerClient container) : IEmailAuditStore
+internal sealed class BlobStorageAuditStore(BlobContainerClient container) : IEmailAuditStore
 {
+    // A conditional upload commits content, events and searchable metadata together.
+    // The first JSON line is a range-readable summary. Legacy snapshots are upgraded on mutation.
+    private sealed record Record(EmailAttempt Attempt, IReadOnlyList<RecipientDeliveryEvent> Events);
+    private sealed record Version(Record Record, ETag ETag, bool LegacyKeys, bool LegacyFormat);
     private BlobClient Snapshot(Guid id) => container.GetBlobClient($"attempts/{id:D}/snapshot");
-    private BlobClient Outcome(Guid id) => container.GetBlobClient($"attempts/{id:D}/outcome");
 
-    // Blob storage cannot query, so small index blobs stand in. Each is named for what it finds and holds nothing.
-    // They are written before the snapshot: a crash leaves an index entry with no attempt, which search skips and purge removes.
-    private const string DateIndex = "index/date/";
+    public Task<bool> TryCreateAsync(EmailAttempt attempt, CancellationToken token) =>
+        WriteAsync(new(attempt, []), null, token);
 
-    private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
-    private static string DateKey(EmailAttempt attempt) => $"{DateIndex}{attempt.CreatedAtUtc.UtcTicks:D19}-{attempt.AttemptId:D}";
-    private static string CorrelationKey(string correlationId, Guid id) => $"index/correlation/{Hash(correlationId)}/{id:D}";
-    private static string RecipientKey(string address, Guid id) => $"index/recipient/{Hash(address)}/{id:D}";
+    public async Task<EmailAttempt?> FindAsync(Guid attemptId, CancellationToken token) =>
+        (await ReadAsync(attemptId, token))?.Record.Attempt;
 
-    public async Task<bool> TryCreateAsync(EmailAttempt attempt, CancellationToken token)
+    public Task<bool> CompleteAsync(EmailAttempt completed, CancellationToken token) =>
+        TryResolveAsync(completed, SubmissionStatus.Pending, token);
+
+    public Task<bool> TryResolveAsync(EmailAttempt resolved, SubmissionStatus expected, CancellationToken token) =>
+        UpdateAsync(resolved.AttemptId, current => current.Attempt.Status == expected && current.Attempt.SameGeneration(resolved)
+            ? current with { Attempt = resolved } : null, token);
+
+    public Task<bool> TryAppendAsync(Guid attemptId, RecipientDeliveryEvent delivery, CancellationToken token)
     {
-        await CreateAsync(container.GetBlobClient(DateKey(attempt)), attempt.AttemptId, token);
-        if (attempt.CorrelationId is { } correlation)
-            await CreateAsync(container.GetBlobClient(CorrelationKey(correlation, attempt.AttemptId)), attempt.AttemptId, token);
-        foreach (var address in attempt.Message.RecipientAddresses())
-            await CreateAsync(container.GetBlobClient(RecipientKey(address, attempt.AttemptId)), attempt.AttemptId, token);
-        return await CreateAsync(Snapshot(attempt.AttemptId), attempt, token);
+        var key = DeliveryIdentity.Key(delivery.Notification);
+        return UpdateAsync(attemptId, current => current.Events.Any(e => DeliveryIdentity.Key(e.Notification) == key)
+            ? null : current with { Events = [.. current.Events, delivery] }, token);
     }
 
-    public async Task<IReadOnlyList<Guid>> SearchAsync(AttemptQuery query, CancellationToken token)
-    {
-        // Start from the narrowest index, then check every filter against the attempt itself.
-        var candidates = new HashSet<Guid>();
-        if (query.CorrelationId is { } correlation) await CollectAsync($"index/correlation/{Hash(correlation)}/", candidates, token);
-        else if (query.RecipientAddress is { } address) await CollectAsync($"index/recipient/{Hash(address)}/", candidates, token);
-        else await CollectAsync(DateIndex, candidates, token, query);
+    public async Task<IReadOnlyList<RecipientDeliveryEvent>> ReadEventsAsync(Guid attemptId, CancellationToken token) =>
+        (await ReadAsync(attemptId, token))?.Record.Events ?? [];
 
-        var matches = new List<EmailAttempt>();
-        foreach (var id in candidates)
-            if (await FindAsync(id, token) is { } attempt && query.Matches(attempt)) matches.Add(attempt);
-        return [.. matches.OrderByDescending(a => a.CreatedAtUtc).ThenBy(a => a.AttemptId).Take(query.Limit).Select(a => a.AttemptId)];
-    }
-
-    private async Task CollectAsync(string prefix, HashSet<Guid> ids, CancellationToken token, AttemptQuery? range = null)
+    private async Task<bool> UpdateAsync(Guid id, Func<Record, Record?> update, CancellationToken token)
     {
-        await foreach (var blob in container.GetBlobsAsync(new GetBlobsOptions { Prefix = prefix }, token))
+        EmailAttempt? original = null;
+        while (await ReadAsync(id, token) is { } current)
         {
-            var name = Path.GetFileName(blob.Name);
-            if (range is not null)
+            original ??= current.Record.Attempt;
+            current.Record.Attempt.EnsureSupported();
+            if (!original.SameGeneration(current.Record.Attempt) || update(current.Record) is not { } next) return false;
+            if (await WriteAsync(next, current, token)) return true;
+        }
+        return false;
+    }
+
+    private async Task<bool> WriteAsync(Record record, Version? current, CancellationToken token)
+    {
+        var attempt = record.Attempt;
+        var summary = JsonSerializer.SerializeToUtf8Bytes(AttemptSummary.From(attempt), AuditJson.Options);
+        using var data = new MemoryStream();
+        data.Write(summary);
+        data.WriteByte((byte)'\n');
+        JsonSerializer.Serialize(data, record, AuditJson.Options);
+        data.Position = 0;
+        var metadata = new Dictionary<string, string>
+        {
+            ["summarybytes"] = summary.Length.ToString(CultureInfo.InvariantCulture),
+            ["created"] = attempt.CreatedAtUtc.UtcTicks.ToString(CultureInfo.InvariantCulture),
+            ["status"] = attempt.Status.ToString()
+        };
+        if (attempt.CorrelationId is { } correlation) metadata["correlation"] = Hash(correlation);
+        if (attempt.ProviderMessageId is { } provider) metadata["provider"] = ProviderHash(attempt.Transport, provider);
+        if (current?.LegacyKeys == true) metadata["legacykeys"] = "1";
+        try
+        {
+            await Snapshot(attempt.AttemptId).UploadAsync(data, new BlobUploadOptions
             {
-                // Date entries sort by creation time, so entries outside the range are skipped without a read.
-                var ticks = long.Parse(name[..19]);
-                if (range.CreatedFrom is { } from && ticks < from.UtcTicks) continue;
-                if (range.CreatedBefore is { } before && ticks >= before.UtcTicks) break;
-                name = name[20..];
+                Metadata = metadata,
+                Conditions = current is null ? new() { IfNoneMatch = ETag.All } : new() { IfMatch = current.ETag }
+            }, token);
+            return true;
+        }
+        catch (RequestFailedException e) when (Race(e)) { return false; }
+    }
+
+    private async Task<Version?> ReadAsync(Guid id, CancellationToken token)
+    {
+        try
+        {
+            var blob = (await Snapshot(id).DownloadContentAsync(token)).Value;
+            if (blob.Details.Metadata.TryGetValue("summarybytes", out var length))
+            {
+                var body = blob.Content.ToMemory()[(int.Parse(length, CultureInfo.InvariantCulture) + 1)..];
+                return new(JsonSerializer.Deserialize<Record>(body.Span, AuditJson.Options)!, blob.Details.ETag,
+                    blob.Details.Metadata.ContainsKey("legacykeys"), false);
             }
 
-            ids.Add(Guid.Parse(name));
+            var attempt = AuditJson.Read<EmailAttempt>(blob.Content.ToString());
+            var prefix = $"attempts/{id:D}/";
+            var events = new List<RecipientDeliveryEvent>();
+            await foreach (var part in container.GetBlobsAsync(new GetBlobsOptions { Prefix = prefix }, token))
+            {
+                if (part.Name.EndsWith("/snapshot", StringComparison.Ordinal)) continue;
+                var content = (await container.GetBlobClient(part.Name).DownloadContentAsync(token)).Value.Content.ToString();
+                if (part.Name == prefix + "outcome") attempt = AuditJson.Read<EmailAttempt>(content);
+                else if (part.Name.StartsWith(prefix + "events/", StringComparison.Ordinal))
+                    events.Add(AuditJson.Read<RecipientDeliveryEvent>(content));
+            }
+            return new(new(attempt, events), blob.Details.ETag, true, true);
+        }
+        catch (RequestFailedException e) when (e.ErrorCode == "BlobNotFound") { return null; }
+    }
+
+    private async IAsyncEnumerable<(Guid Id, BlobItem Blob)> Snapshots([EnumeratorCancellation] CancellationToken token)
+    {
+        await foreach (var blob in container.GetBlobsAsync(new GetBlobsOptions { Prefix = "attempts/", Traits = BlobTraits.Metadata }, token))
+        {
+            var parts = blob.Name.Split('/');
+            if (parts.Length == 3 && parts[2] == "snapshot" && Guid.TryParse(parts[1], out var id)) yield return (id, blob);
         }
     }
 
-    public async Task<bool> DeleteAsync(Guid attemptId, CancellationToken token)
+    private async Task<AttemptSummary?> SummaryAsync(Guid id, BlobItem item, CancellationToken token)
     {
-        var attempt = await FindAsync(attemptId, token);
-        if (attempt is not null)
+        if (!item.Metadata.TryGetValue("summarybytes", out var length))
+            return await FindAsync(id, token) is { } legacy ? AttemptSummary.From(legacy) : null;
+        try
         {
-            if (attempt.ProviderMessageId is { } messageId)
-                await container.GetBlobClient($"{ProviderPrefix(attempt.Transport, messageId)}{attemptId:D}").DeleteIfExistsAsync(cancellationToken: token);
-            foreach (var address in attempt.Message.RecipientAddresses())
-                await container.GetBlobClient(RecipientKey(address, attemptId)).DeleteIfExistsAsync(cancellationToken: token);
-            if (attempt.CorrelationId is { } correlation)
-                await container.GetBlobClient(CorrelationKey(correlation, attemptId)).DeleteIfExistsAsync(cancellationToken: token);
+            var options = new BlobDownloadOptions
+            {
+                Range = new HttpRange(0, int.Parse(length, CultureInfo.InvariantCulture)),
+                Conditions = new BlobRequestConditions { IfMatch = item.Properties.ETag }
+            };
+            var data = (await Snapshot(id).DownloadContentAsync(options, token)).Value.Content;
+            return data.ToObjectFromJson<AttemptSummary>(AuditJson.Options);
         }
+        catch (RequestFailedException e) when (Race(e))
+        {
+            return await FindAsync(id, token) is { } latest ? AttemptSummary.From(latest) : null;
+        }
+    }
 
-        // The snapshot goes last among the attempt's own blobs and the date entry after it, so a failed delete can be repeated.
-        var names = new List<string>();
-        await foreach (var blob in container.GetBlobsAsync(new GetBlobsOptions { Prefix = $"attempts/{attemptId:D}/" }, token))
-            names.Add(blob.Name);
-        foreach (var name in names.OrderBy(n => n.EndsWith("/snapshot", StringComparison.Ordinal)))
-            await container.GetBlobClient(name).DeleteIfExistsAsync(cancellationToken: token);
-        if (attempt is not null) await container.GetBlobClient(DateKey(attempt)).DeleteIfExistsAsync(cancellationToken: token);
-        return attempt is not null;
+    public async Task<IReadOnlyList<Guid>> FindByProviderIdAsync(string transport, string messageId, CancellationToken token)
+    {
+        var hash = ProviderHash(transport, messageId);
+        var ids = new List<Guid>(2);
+        await foreach (var (id, blob) in Snapshots(token))
+        {
+            if (blob.Metadata.ContainsKey("summarybytes"))
+            {
+                if (blob.Metadata.TryGetValue("provider", out var provider) && provider == hash) ids.Add(id);
+            }
+            else if (await FindAsync(id, token) is { } legacy && legacy.Transport == transport && legacy.ProviderMessageId == messageId) ids.Add(id);
+            if (ids.Count == 2) break;
+        }
+        return ids;
+    }
+
+    public async Task<IReadOnlyList<Guid>> SearchAsync(AttemptQuery query, CancellationToken token) =>
+        [.. (await SearchSummariesAsync(query, token)).Select(s => s.AttemptId)];
+
+    public async Task<IReadOnlyList<AttemptSummary>> SearchSummariesAsync(AttemptQuery query, CancellationToken token)
+    {
+        var matches = new SortedSet<AttemptSummary>(Comparer<AttemptSummary>.Create((a, b) =>
+        {
+            var date = b.CreatedAtUtc.CompareTo(a.CreatedAtUtc);
+            return date != 0 ? date : a.AttemptId.CompareTo(b.AttemptId);
+        }));
+        var correlation = query.CorrelationId is null ? null : Hash(query.CorrelationId);
+        await foreach (var (id, blob) in Snapshots(token))
+        {
+            if (blob.Metadata.TryGetValue("created", out var created))
+            {
+                var ticks = long.Parse(created, CultureInfo.InvariantCulture);
+                if (ticks < query.CreatedFrom?.UtcTicks || ticks >= query.CreatedBefore?.UtcTicks ||
+                    ticks > query.After?.CreatedAtUtc.UtcTicks ||
+                    (query.Status is { } status && blob.Metadata["status"] != status.ToString()) ||
+                    (correlation is not null && (!blob.Metadata.TryGetValue("correlation", out var key) || key != correlation))) continue;
+            }
+            if (await SummaryAsync(id, blob, token) is not { } s ||
+                (query.CorrelationId is not null && s.CorrelationId != query.CorrelationId) ||
+                (query.Status is not null && s.Status != query.Status) ||
+                s.CreatedAtUtc < query.CreatedFrom || s.CreatedAtUtc >= query.CreatedBefore ||
+                (query.After is { } after && (s.CreatedAtUtc > after.CreatedAtUtc ||
+                    (s.CreatedAtUtc == after.CreatedAtUtc && s.AttemptId.CompareTo(after.AttemptId) <= 0))) ||
+                (query.RecipientAddress is not null && !s.Recipients.Contains(query.RecipientAddress))) continue;
+            matches.Add(s);
+            if (matches.Count > query.Limit) matches.Remove(matches.Max!);
+        }
+        return [.. matches];
+    }
+
+    public Task<bool> DeleteAsync(Guid attemptId, CancellationToken token) => DeleteAsync(attemptId, null, token);
+
+    private async Task<bool> DeleteAsync(Guid id, DateTimeOffset? before, CancellationToken token)
+    {
+        EmailAttempt? original = null;
+        while (await ReadAsync(id, token) is { } current)
+        {
+            original ??= current.Record.Attempt;
+            if (!original.SameGeneration(current.Record.Attempt) || original.CreatedAtUtc >= before) return false;
+            if (current.LegacyFormat)
+            {
+                current.Record.Attempt.EnsureSupported();
+                await WriteAsync(current.Record, current, token);
+                continue;
+            }
+            if (current.LegacyKeys) await RemoveLegacyKeysAsync(id, token);
+            try
+            {
+                return (await Snapshot(id).DeleteIfExistsAsync(conditions: new() { IfMatch = current.ETag }, cancellationToken: token)).Value;
+            }
+            catch (RequestFailedException e) when (e.Status == 412) { }
+        }
+        return false;
+    }
+
+    private async Task RemoveLegacyKeysAsync(Guid id, CancellationToken token)
+    {
+        foreach (var prefix in new[] { $"attempts/{id:D}/", "index/", "providers/" })
+        {
+            await foreach (var blob in container.GetBlobsAsync(new GetBlobsOptions { Prefix = prefix }, token))
+            {
+                if (blob.Name == Snapshot(id).Name) continue;
+                if (prefix.StartsWith("attempts/", StringComparison.Ordinal) || blob.Name.EndsWith(id.ToString("D"), StringComparison.Ordinal))
+                    await container.GetBlobClient(blob.Name).DeleteIfExistsAsync(cancellationToken: token);
+            }
+        }
     }
 
     public async Task<int> PurgeAsync(DateTimeOffset createdBefore, CancellationToken token)
     {
-        var entries = new List<string>();
-        await foreach (var blob in container.GetBlobsAsync(new GetBlobsOptions { Prefix = DateIndex }, token))
-        {
-            var name = Path.GetFileName(blob.Name);
-            if (long.Parse(name[..19]) >= createdBefore.UtcTicks) break;
-            entries.Add(blob.Name);
-        }
-
         var removed = 0;
-        foreach (var entry in entries)
+        await foreach (var (id, blob) in Snapshots(token))
         {
-            var id = Guid.Parse(Path.GetFileName(entry)[20..]);
-            var attempt = await FindAsync(id, token);
-            // An entry whose attempt is gone, or a stale one from a repeated submission, is only an index entry.
-            if (attempt is null || attempt.CreatedAtUtc < createdBefore)
-            {
-                if (await DeleteAsync(id, token)) removed++;
-            }
-            await container.GetBlobClient(entry).DeleteIfExistsAsync(cancellationToken: token);
+            if (blob.Metadata.TryGetValue("created", out var date) && long.Parse(date, CultureInfo.InvariantCulture) >= createdBefore.UtcTicks) continue;
+            if (await DeleteAsync(id, createdBefore, token)) removed++;
         }
-
         return removed;
     }
 
-    public async Task<EmailAttempt?> FindAsync(Guid attemptId, CancellationToken token) =>
-        await ReadAsync<EmailAttempt>(Outcome(attemptId), token) ?? await ReadAsync<EmailAttempt>(Snapshot(attemptId), token);
-
-    public async Task<bool> CompleteAsync(EmailAttempt completed, CancellationToken token)
-    {
-        // The outcome is written first and exactly once, so a second completion cannot leave a stale provider index.
-        if (!await CreateAsync(Outcome(completed.AttemptId), completed, token)) return false;
-        if (completed.ProviderMessageId is { } messageId)
-        {
-            var index = container.GetBlobClient($"{ProviderPrefix(completed.Transport, messageId)}{completed.AttemptId:D}");
-            await CreateAsync(index, completed.AttemptId, token);
-        }
-
-        return true;
-    }
-
-    public async Task<bool> TryResolveAsync(EmailAttempt resolved, SubmissionStatus expected, CancellationToken token)
-    {
-        var outcome = Outcome(resolved.AttemptId);
-        BlobDownloadResult current;
-        try
-        {
-            current = (await outcome.DownloadContentAsync(token)).Value;
-        }
-        catch (RequestFailedException e) when (e.ErrorCode == "BlobNotFound")
-        {
-            // Nothing has completed the attempt yet. Only a Pending attempt that exists can be resolved from here.
-            if (expected != SubmissionStatus.Pending || await ReadAsync<EmailAttempt>(Snapshot(resolved.AttemptId), token) is null) return false;
-            return await CreateAsync(outcome, resolved, token);
-        }
-
-        if (AuditJson.Read<EmailAttempt>(current.Content.ToString()).Status != expected) return false;
-        try
-        {
-            await outcome.UploadAsync(BinaryData.FromString(AuditJson.Write(resolved)),
-                new BlobUploadOptions { Conditions = new BlobRequestConditions { IfMatch = current.Details.ETag } }, token);
-            return true;
-        }
-        catch (RequestFailedException e) when (e.Status == 412)
-        {
-            return false;
-        }
-    }
-
-    private static string ProviderPrefix(string transport, string messageId) =>
-        $"providers/{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AuditJson.Write(new[] { transport, messageId }))))}/";
-
-    public async Task<IReadOnlyList<Guid>> FindByProviderIdAsync(string transport, string messageId, CancellationToken token)
-    {
-        var matches = new List<Guid>();
-        await foreach (var blob in container.GetBlobsAsync(new GetBlobsOptions { Prefix = ProviderPrefix(transport, messageId) }, token))
-        {
-            matches.Add(Guid.Parse(Path.GetFileName(blob.Name)));
-            if (matches.Count == 2) break;
-        }
-        return matches;
-    }
-
-    public Task<bool> TryAppendAsync(Guid attemptId, RecipientDeliveryEvent delivery, CancellationToken token) =>
-        CreateAsync(container.GetBlobClient($"attempts/{attemptId:D}/events/{DeliveryIdentity.Key(delivery.Notification)}"), delivery, token);
-
-    public async Task<IReadOnlyList<RecipientDeliveryEvent>> ReadEventsAsync(Guid attemptId, CancellationToken token)
-    {
-        var events = new List<RecipientDeliveryEvent>();
-        await foreach (var blob in container.GetBlobsAsync(new GetBlobsOptions { Prefix = $"attempts/{attemptId:D}/events/" }, token))
-        {
-            var content = await container.GetBlobClient(blob.Name).DownloadContentAsync(token);
-            events.Add(AuditJson.Read<RecipientDeliveryEvent>(content.Value.Content.ToString()));
-        }
-        return events;
-    }
-
-    private static async Task<bool> CreateAsync<T>(BlobClient blob, T item, CancellationToken token)
-    {
-        try
-        {
-            await blob.UploadAsync(BinaryData.FromString(AuditJson.Write(item)),
-                new BlobUploadOptions { Conditions = new BlobRequestConditions { IfNoneMatch = ETag.All } }, token);
-            return true;
-        }
-        catch (RequestFailedException e) when (e.ErrorCode is "BlobAlreadyExists" or "ConditionNotMet") { return false; }
-    }
-
-    private static async Task<T?> ReadAsync<T>(BlobClient blob, CancellationToken token) where T : class
-    {
-        try { return AuditJson.Read<T>((await blob.DownloadContentAsync(token)).Value.Content.ToString()); }
-        catch (RequestFailedException e) when (e.ErrorCode == "BlobNotFound") { return null; }
-    }
+    private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    private static string ProviderHash(string transport, string id) => Hash(AuditJson.Write(new[] { transport, id }));
+    private static bool Race(RequestFailedException e) => e.Status == 412 || e.ErrorCode is "BlobAlreadyExists" or "BlobNotFound";
 }

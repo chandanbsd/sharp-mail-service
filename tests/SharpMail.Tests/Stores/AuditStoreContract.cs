@@ -334,4 +334,120 @@ public abstract class AuditStoreContract
         Assert.NotNull(await store.FindAsync(recent.AttemptId, Token));
         Assert.Equal([recent.AttemptId], await store.SearchAsync(new AttemptQuery(CorrelationId: key).Normalize(), Token));
     }
+
+    [Fact]
+    public async Task Early_delivery_preserves_the_later_sender_receipt()
+    {
+        await using var harness = new Harness(store: await StoreAsync());
+        var id = Guid.NewGuid();
+        var receipt = id.ToString();
+        var delivered = new DeliveryNotificationInput("first", "to@example.com", DeliveryKind.Delivered, DateTimeOffset.UtcNow);
+        harness.Sender.Behavior = async _ =>
+        {
+            await harness.Audit.RecordAsync(id, null, null, delivered, Token);
+            return new(true, receipt);
+        };
+        Assert.True((await harness.Submission.SubmitAsync(id, null, Samples.Message(), Token)).OutcomePersisted);
+        var audit = (await harness.Audit.GetAsync(id, Token))!;
+        Assert.Equal(receipt, audit.Attempt.ProviderMessageId);
+        Assert.NotNull(audit.Attempt.AcceptedBySdkAtUtc);
+        Assert.Equal(SubmissionStatus.Pending, audit.Attempt.ResolvedFrom);
+        Assert.Equal(DeliveryRecordResult.Recorded, await harness.Audit.RecordAsync(null, "test", receipt,
+            delivered with { EventId = "later", Kind = DeliveryKind.Opened }, Token));
+    }
+
+    [Fact]
+    public async Task Conflicting_duplicate_cannot_supply_new_delivery_evidence()
+    {
+        await using var harness = new Harness(store: await StoreAsync());
+        harness.Sender.Behavior = _ => throw new TimeoutException();
+        var id = Guid.NewGuid();
+        await harness.Submission.SubmitAsync(id, null, Samples.Message(), Token);
+        var deferred = new DeliveryNotificationInput("same", "to@example.com", DeliveryKind.Deferred, DateTimeOffset.UtcNow);
+        await harness.Audit.RecordAsync(id, null, null, deferred, Token);
+        Assert.Equal(DeliveryRecordResult.Duplicate, await harness.Audit.RecordAsync(id, null, null, deferred with { Kind = DeliveryKind.Delivered }, Token));
+        var audit = (await harness.Audit.GetAsync(id, Token))!;
+        Assert.Equal(SubmissionStatus.Unknown, audit.Attempt.Status);
+        Assert.Equal(DeliveryKind.Deferred, Assert.Single(audit.DeliveryEvents).Notification.Kind);
+    }
+
+    [Fact]
+    public async Task Late_sender_completion_cannot_restore_a_deleted_attempt()
+    {
+        await using var harness = new Harness(store: await StoreAsync());
+        var id = Guid.NewGuid();
+        harness.Sender.Behavior = async _ =>
+        {
+            Assert.True(await harness.Audit.DeleteAsync(id, Token));
+            return new(true, id.ToString());
+        };
+        Assert.False((await harness.Submission.SubmitAsync(id, null, Samples.Message(), Token)).OutcomePersisted);
+        Assert.Null(await harness.Audit.GetAsync(id, Token));
+        Assert.Empty(await (await StoreAsync()).FindByProviderIdAsync("test", id.ToString(), Token));
+    }
+
+    [Fact]
+    public async Task A_large_text_body_survives_completion_and_readback()
+    {
+        var store = await StoreAsync();
+        var body = new string('a', 3 * 1024 * 1024);
+        var attempt = NewAttempt(message: Samples.Message() with { Content = new("receipt", null, body) });
+        Assert.True(await store.TryCreateAsync(attempt, Token));
+        Assert.True(await store.CompleteAsync(attempt with { Status = SubmissionStatus.Accepted }, Token));
+        Assert.Equal(body, (await store.FindAsync(attempt.AttemptId, Token))!.Message.Content.TextBody);
+    }
+
+    [Fact]
+    public async Task Concurrent_creates_of_a_large_message_have_exactly_one_owner()
+    {
+        var store = await StoreAsync();
+        var attempt = NewAttempt(message: Samples.Message() with { Content = new("receipt", null, new string('a', 2 * 1024 * 1024)) });
+        var created = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => store.TryCreateAsync(attempt, Token)));
+        Assert.Single(created, true);
+        Assert.Equal(attempt.Message.Content, (await store.FindAsync(attempt.AttemptId, Token))!.Message.Content);
+    }
+
+    [Fact]
+    public async Task Search_pages_through_every_match_when_attempts_share_a_timestamp()
+    {
+        var store = await StoreAsync();
+        var key = "page-" + Unique();
+        var instant = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var attempts = Enumerable.Range(0, 7).Select(_ => NewAttempt(correlation: key, createdAt: instant))
+            .Append(NewAttempt(correlation: key, createdAt: instant.AddSeconds(1)))
+            .Append(NewAttempt(correlation: key, createdAt: instant.AddSeconds(-1)))
+            .ToArray();
+        foreach (var attempt in attempts) await store.TryCreateAsync(attempt, Token);
+
+        var seen = new List<AttemptSummary>();
+        var query = new AttemptQuery(key, Limit: 3).Normalize();
+        while (await store.SearchSummariesAsync(query, Token) is { Count: > 0 } page)
+        {
+            seen.AddRange(page);
+            Assert.True(seen.Count <= attempts.Length, "A page repeated earlier results.");
+            query = query with { After = AttemptCursor.From(page[^1]) };
+        }
+
+        Assert.Equal(attempts.Select(a => a.AttemptId).Order(), seen.Select(s => s.AttemptId).Order());
+        Assert.Equal(seen.OrderByDescending(s => s.CreatedAtUtc).Select(s => s.CreatedAtUtc), seen.Select(s => s.CreatedAtUtc));
+    }
+
+    [Fact]
+    public async Task A_search_summary_follows_the_attempt_as_it_changes()
+    {
+        var store = await StoreAsync();
+        var key = "summary-" + Unique();
+        var attempt = NewAttempt(correlation: key, message: Samples.Message() with { Cc = [new("Copy@Example.com")] });
+        await store.TryCreateAsync(attempt, Token);
+        var completed = attempt with
+        {
+            Status = SubmissionStatus.Accepted,
+            ProviderMessageId = "p-" + key,
+            CompletedAtUtc = attempt.CreatedAtUtc.AddSeconds(1)
+        };
+        await store.CompleteAsync(completed, Token);
+
+        var summary = Assert.Single(await store.SearchSummariesAsync(new AttemptQuery(key).Normalize(), Token));
+        Assert.Equivalent(AttemptSummary.From(completed), summary, strict: true);
+    }
 }

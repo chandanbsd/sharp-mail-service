@@ -29,6 +29,15 @@ public interface IEmailAuditStore
     /// <summary>Returns the IDs of matching attempts, newest first, up to the query's limit. The query is already normalized.</summary>
     Task<IReadOnlyList<Guid>> SearchAsync(AttemptQuery query, CancellationToken cancellationToken);
 
+    /// <summary>Returns summary projections. Providers can avoid downloading full messages.</summary>
+    async Task<IReadOnlyList<AttemptSummary>> SearchSummariesAsync(AttemptQuery query, CancellationToken token)
+    {
+        var summaries = new List<AttemptSummary>();
+        foreach (var id in await SearchAsync(query, token))
+            if (await FindAsync(id, token) is { } attempt) summaries.Add(AttemptSummary.From(attempt));
+        return summaries;
+    }
+
     /// <summary>Removes an attempt with its events, attachments and provider index. Returns false when it does not exist.</summary>
     Task<bool> DeleteAsync(Guid attemptId, CancellationToken cancellationToken);
 

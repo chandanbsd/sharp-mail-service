@@ -19,6 +19,12 @@ public sealed record AttemptQuery(
 
     public const int MaxLimit = 500;
 
+    /// <summary>
+    /// Returns only results that follow this position. To read every match, pass the last result of each page,
+    /// with the same filters, until a page comes back empty.
+    /// </summary>
+    public AttemptCursor? After { get; init; }
+
     /// <summary>Checks the query and lower-cases the address. Throws <see cref="ArgumentException"/> for a bad query.</summary>
     public AttemptQuery Normalize()
     {
@@ -33,7 +39,8 @@ public sealed record AttemptQuery(
             CorrelationId = string.IsNullOrEmpty(CorrelationId) ? null : CorrelationId,
             RecipientAddress = string.IsNullOrWhiteSpace(RecipientAddress) ? null : RecipientAddress.Trim().ToLowerInvariant(),
             CreatedFrom = CreatedFrom?.ToUniversalTime(),
-            CreatedBefore = CreatedBefore?.ToUniversalTime()
+            CreatedBefore = CreatedBefore?.ToUniversalTime(),
+            After = After is null ? null : After with { CreatedAtUtc = After.CreatedAtUtc.ToUniversalTime() }
         };
     }
 
@@ -43,5 +50,7 @@ public sealed record AttemptQuery(
         (Status is null || attempt.Status == Status) &&
         (CreatedFrom is null || attempt.CreatedAtUtc >= CreatedFrom) &&
         (CreatedBefore is null || attempt.CreatedAtUtc < CreatedBefore) &&
+        (After is null || attempt.CreatedAtUtc < After.CreatedAtUtc ||
+            (attempt.CreatedAtUtc == After.CreatedAtUtc && attempt.AttemptId.CompareTo(After.AttemptId) > 0)) &&
         (RecipientAddress is null || attempt.Message.RecipientAddresses().Contains(RecipientAddress));
 }

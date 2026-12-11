@@ -25,6 +25,7 @@ public sealed class LiquidRedactionTests
     [Fact]
     public async Task The_content_to_send_holds_the_secret_and_the_stored_copy_does_not()
     {
+        using var outerRender = SensitiveRendering.Reveal();
         var result = await new LiquidEmailRenderer().RenderAsync(Reset, Model(), Token);
         Assert.Contains("t=s3cr3t/token", result.HtmlBody);
         Assert.Contains("ABC123", result.HtmlBody);

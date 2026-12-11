@@ -25,6 +25,23 @@ public sealed record EmailAttempt(
 
     public string? ResolutionReason { get; init; }
 
+    /// <summary>Identifies this use of an attempt ID across deletion and recreation.</summary>
+    public Guid Generation { get; init; }
+
+    public SubmissionStatus? SenderStatus { get; init; }
+
+    public SubmissionStatus? ResolvedFrom { get; init; }
+
+    public string? ResolvedBy { get; init; }
+
+    public bool SameGeneration(EmailAttempt other) => Generation == other.Generation && CreatedAtUtc == other.CreatedAtUtc;
+
+    public void EnsureSupported()
+    {
+        if (SchemaVersion > CurrentSchemaVersion)
+            throw new NotSupportedException($"Attempt {AttemptId} uses unsupported schema {SchemaVersion}.");
+    }
+
     public EmailAttemptResult ToResult() => new(
         AttemptId,
         CorrelationId,
@@ -38,5 +55,6 @@ public sealed record EmailAttempt(
         FailureCode,
         SchemaVersion,
         ResolvedAtUtc,
-        ResolutionReason);
+        ResolutionReason)
+    { SenderStatus = SenderStatus, ResolvedFrom = ResolvedFrom, ResolvedBy = ResolvedBy };
 }
